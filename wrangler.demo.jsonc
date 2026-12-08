@@ -1,0 +1,38 @@
+/**
+ * Deployment without R2.
+ *
+ * `wrangler.jsonc` is the intended configuration: images are stored in the
+ * private `social-agent-media` R2 bucket. Accounts where R2 has not been enabled
+ * cannot create that bucket, so this variant deploys the same agent, schedule,
+ * persistence, OpenRouter and SMTP wiring with media storage disabled. The run
+ * reports a note instead of failing, and the /media route returns 503.
+ *
+ * Deploy with: npx wrangler deploy -c wrangler.demo.jsonc
+ */
+{
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"name": "social-agent",
+	"main": "src/index.ts",
+	"compatibility_date": "2026-12-08",
+	"compatibility_flags": ["nodejs_compat"],
+	"upload_source_maps": true,
+	"observability": { "enabled": true, "head_sampling_rate": 1 },
+	"durable_objects": {
+		"bindings": [{ "name": "AGENT", "class_name": "SocialAgent" }]
+	},
+	"migrations": [{ "tag": "v1", "new_sqlite_classes": ["SocialAgent"] }],
+	"rules": [{ "type": "Text", "globs": ["brand.md"], "fallthrough": true }],
+	"vars": {
+		"AGENT_NAME": "social-agent",
+		"TEXT_MODEL": "anthropic/claude-haiku-5.5",
+		"REVIEW_MODEL": "anthropic/claude-haiku-5.5",
+		"IMAGE_MODEL": "recraft/recraft-v4.1-flash",
+		"IMAGE_MODEL_FALLBACKS": "black-forest-labs/flux-3-image-klein,meta/muse-image",
+		"MAX_OUTPUT_TOKENS": "8192",
+		"MAX_TURNS": "12",
+		"HISTORY_DAYS": "14",
+		"MAX_PACKAGE_ITEMS": "3",
+		"INDUSTRY_FEEDS": "https://techcrunch.com/feed/,https://www.retaildive.com/feeds/news/",
+		"PUBLIC_BASE_URL": "https://social-agent.siphon-social-agent.workers.dev"
+	}
+}

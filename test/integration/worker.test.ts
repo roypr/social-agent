@@ -1,0 +1,88 @@
+import { env, exports } from "cloudflare:workers";
+import { describe, expect, it } from "vitest";
+import { signMediaUrl } from "../../src/lib/signing";
+
+const BASE = "https://agent.example.workers.dev";
+
+function fetchWorker(path: string, init?: RequestInit): Promise<Response> {
+	return exports.default.fetch(new Request(`${BASE}${path}`, init));
+}
+
+describe("worker HTTP surface", () => {
+	it("describes itself at the root", async () => {
+		const response = await fetchWorker("/");
+		expect(response.status).toBe(200);
+		const body = (await response.json()) as { name: string; endpoints: Record<string, string> };
+		expect(body.name).toBe("social-agent");
+		expect(Object.keys(body.endpoints)).toContain("GET /health");
+	});
+
+	it("reports health with both schedules", async () => {
+		const response = await fetchWorker("/health");
+		expect(response.status).toBe(200);
+		const body = (await response.json()) as { ok: boolean; schedules: { cron?: string }[] };
+		expect(body.ok).toBe(true);
+		expect(body.schedules).toHaveLength(2);
+	});
+
+	it("accepts a brand update, rejects an empty one and reflects the change", async () => {
+		const markdown = "# Brand profile\n\n## Overall tone\nWarm but brief.\n";
+		const ok = await fetchWorker("/brand", { method: "PUT", body: markdown });
+		expect(ok.status).toBe(200);
+
+		const health = (await (await fetchWorker("/health")).json()) as { brandUpdatedAt: number };
+		const saved = (await ok.json()) as { updatedAt: number };
+		expect(health.brandUpdatedAt).toBe(saved.updatedAt);
+
+		const rejected = await fetchWorker("/brand", { method: "PUT", body: "nope" });
+		expect(rejected.status).toBe(400);
+	});
+
+	it("returns 404 for unknown routes and rejects GET on /run", async () => {
+		expect((await fetchWorker("/nope")).status).toBe(404);
+		expect((await fetchWorker("/run")).status).toBe(404);
+	});
+
+	it("reports a failed manual run instead of throwing", async () => {
+		const response = await fetchWorker("/run", { method: "POST", body: JSON.stringify({ slot: "evening" }) });
+		// Offline sandbox key: the run is recorded as failed and the API says so.
+		expect(response.status).toBe(409);
+		const body = (await response.json()) as { status: string; reason?: string };
+		expect(body.status).toBe("failed");
+		expect(body.reason).toBeTruthy();
+	});
+
+	describe("media downloads", () => {
+		const key = `generated/test-${crypto.randomUUID()}/1-sample.png`;
+		const bytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
+
+		it("serves an object with a valid signature", async () => {
+			await env.MEDIA.put(key, bytes, { httpMetadata: { contentType: "image/png" } });
+			const signed = await signMediaUrl({ key, secret: env.DOWNLOAD_SIGNING_SECRET, baseUrl: BASE, ttlSeconds: 600 });
+			const response = await fetchWorker(new URL(signed.url).pathname + new URL(signed.url).search);
+			expect(response.status).toBe(200);
+			expect(response.headers.get("content-type")).toContain("image/png");
+			expect(new Uint8Array(await response.arrayBuffer())).toEqual(bytes);
+		});
+
+		it("rejects a missing, invalid or expired signature", async () => {
+			const signed = await signMediaUrl({ key, secret: env.DOWNLOAD_SIGNING_SECRET, baseUrl: BASE, ttlSeconds: 600 });
+			const url = new URL(signed.url);
+			const path = url.pathname;
+
+			expect((await fetchWorker(path)).status).toBe(401);
+			expect((await fetchWorker(`${path}?exp=${url.searchParams.get("exp")}&sig=deadbeef`)).status).toBe(403);
+
+			const expired = await signMediaUrl({ key, secret: env.DOWNLOAD_SIGNING_SECRET, baseUrl: BASE, ttlSeconds: -60 });
+			const expiredUrl = new URL(expired.url);
+			expect((await fetchWorker(`${path}?exp=${expiredUrl.searchParams.get("exp")}&sig=${expiredUrl.searchParams.get("sig")}`)).status).toBe(403);
+		});
+
+		it("returns 404 for a signed but missing object", async () => {
+			const missingKey = "generated/does-not-exist.png";
+			const signed = await signMediaUrl({ key: missingKey, secret: env.DOWNLOAD_SIGNING_SECRET, baseUrl: BASE });
+			const url = new URL(signed.url);
+			expect((await fetchWorker(`${url.pathname}?exp=${url.searchParams.get("exp")}&sig=${url.searchParams.get("sig")}`)).status).toBe(404);
+		});
+	});
+});

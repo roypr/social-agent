@@ -1,0 +1,14 @@
+# Copy to `.dev.vars` and fill in. `wrangler secret put <NAME>` sets these in production.
+OPENROUTER_API_KEY=
+SMTP_HOST=smtp.example.com
+SMTP_PORT=587
+SMTP_USERNAME=
+SMTP_PASSWORD=
+SMTP_FROM=agent@example.com
+SMTP_TO=owner@example.com
+# Signs the expiring media download links (/media/:key?exp=&sig=).
+DOWNLOAD_SIGNING_SECRET=change-me-to-a-long-random-string
+# Optional overrides of the defaults in wrangler.jsonc `vars`.
+# TEXT_MODEL=anthropic/claude-sonnet-5
+# INDUSTRY_FEEDS=https://example.com/feed.xml,https://example.org/rss
+# PUBLIC_BASE_URL=https://social-agent.example.workers.dev

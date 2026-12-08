@@ -1,0 +1,39 @@
+import { env } from "cloudflare:workers";
+import { describe, expect, it } from "vitest";
+import { collectTrends, selectTrends } from "../../src/tools/trends";
+import { fetchSource } from "../../src/tools/source";
+import { parseBrandProfile } from "../../src/brand";
+import brandMarkdown from "brand.md";
+
+const ENABLED = (env as unknown as Record<string, string>).RUN_E2E === "1";
+const brand = parseBrandProfile(brandMarkdown);
+
+describe.skipIf(!ENABLED)("live research sources", () => {
+	it("collects real feed entries with URLs and dates", async () => {
+		const collection = await collectTrends({ industryFeeds: ["https://techcrunch.com/feed/"], limitPerFeed: 10 });
+		const google = collection.feeds.find((feed) => feed.url.includes("trends.google.com"));
+		const industry = collection.feeds.find((feed) => feed.url.includes("techcrunch"));
+
+		// Google Trends rate-limits data-centre IPs; the industry feed must work.
+		expect(industry?.error).toBeUndefined();
+		expect(industry?.entries).toBeGreaterThan(0);
+		console.log(`google trends: ${google?.entries ?? 0} entries, error: ${google?.error ?? "none"}`);
+
+		expect(collection.items.length).toBeGreaterThan(0);
+		for (const entry of collection.items.slice(0, 5)) {
+			expect(entry.url).toMatch(/^https?:\/\//);
+			expect(entry.title.length).toBeGreaterThan(3);
+		}
+
+		const filtered = selectTrends(collection.items, { keywords: [...brand.keywords, "ai", "business"], avoid: brand.avoid, limit: 5 });
+		console.log("relevant sample:", filtered.map((entry) => entry.title).join(" | "));
+		expect(filtered.every((entry) => !brand.avoid.some((avoided) => entry.title.toLowerCase().includes(avoided.toLowerCase())))).toBe(true);
+	}, 120_000);
+
+	it("reads a real article into usable text", async () => {
+		const doc = await fetchSource("https://developers.cloudflare.com/workers/");
+		expect(doc.text.length).toBeGreaterThan(500);
+		expect(doc.wordCount).toBeGreaterThan(80);
+		expect(doc.title).toBeTruthy();
+	}, 60_000);
+});
