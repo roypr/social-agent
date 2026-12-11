@@ -185,6 +185,13 @@ exercise the real Durable Object SQLite, R2 and worker routing. The offline suit
 secrets with values that fail fast (`OFFLINE_BINDINGS` in `vitest.config.ts`), so a test can never
 reach a paid API or a mailbox. The e2e suite uses the real secrets from `.dev.vars`.
 
+The e2e suite does send a real email (to `SMTP_TO`) from the full-agent test, but its media links are
+signed with the local `DOWNLOAD_SIGNING_SECRET` for a throwaway worker instance. `vitest.e2e.config.ts`
+therefore pins `PUBLIC_BASE_URL` to `http://127.0.0.1:8787`, so a test email never contains a
+production-looking `/media` link that the deployed worker would reject with "Link expired or invalid".
+Only links from a real run (scheduled, or `POST /run` against the deployment) are signed with the
+deployed secret and resolve against the live worker.
+
 What the suites cover, mapped to the plan's testing guide:
 
 | Plan test | Where |
