@@ -10,6 +10,21 @@ SMTP_TO=owner@example.com
 DOWNLOAD_SIGNING_SECRET=change-me-to-a-long-random-string
 # Bearer token guarding /run, /brand and /status (16+ random characters).
 ADMIN_TOKEN=change-me-to-a-long-random-string
+
+# --- Media storage driver (optional) ---------------------------------------
+# "r2" uses the native MEDIA binding (default when unset and the binding exists),
+# "s3" targets any S3-compatible endpoint, "none" skips images entirely.
+# MEDIA_DRIVER=s3
+# S3_ENDPOINT=https://s3.eu-central-1.amazonaws.com
+# S3_ENDPOINT=https://<namespace>.compat.objectstorage.<region>.oraclecloud.com  # OCI Object Storage
+# S3_REGION=eu-central-1
+# S3_BUCKET=social-agent-media
+# S3_FORCE_PATH_STYLE=true
+# S3_ACCESS_KEY_ID=
+# S3_SECRET_ACCESS_KEY=
+# S3_SESSION_TOKEN=
+# ---------------------------------------------------------------------------
+
 # Optional overrides of the defaults in wrangler.jsonc `vars`.
 # TEXT_MODEL=anthropic/claude-sonnet-5
 # INDUSTRY_FEEDS=https://example.com/feed.xml,https://example.org/rss

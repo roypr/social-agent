@@ -15,6 +15,6 @@ describe("worker environment", () => {
 		const config = loadConfig({ TEXT_MODEL: "test/model" });
 		expect(config.textModel).toBe("test/model");
 		expect(config.maxPackageItems).toBe(3);
-		expect(config.imageModels[0]).toBe("recraft/recraft-v4.1-flash");
+		expect(config.imageModels[0]).toBe("meta/muse-image");
 	});
 });

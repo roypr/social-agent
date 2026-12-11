@@ -8,6 +8,7 @@
 
 import { loadConfig, requireSigningSecret, type Env } from "./config";
 import { guardAdmin } from "./lib/auth";
+import { createObjectStore, type StoredObject } from "./lib/objects";
 import { verifyMediaSignature } from "./lib/signing";
 import type { AgentStatus, SocialAgent } from "./agent";
 
@@ -46,14 +47,16 @@ async function handleMedia(request: Request, env: Env, key: string): Promise<Res
 	const valid = await verifyMediaSignature({ key, expiresAt, signature, secret });
 	if (!valid) return new Response("Link expired or invalid", { status: 403 });
 
-	if (!env.MEDIA) return new Response("Media storage is not configured", { status: 503 });
-	const object = await env.MEDIA.get(key);
+	const store = createObjectStore(env);
+	if (!store) return new Response("Media storage is not configured", { status: 503 });
+	const object: StoredObject | null = await store.get(key);
 	if (!object) return new Response("Not found", { status: 404 });
 
 	const headers = new Headers();
-	object.writeHttpMetadata(headers);
-	headers.set("etag", object.httpEtag);
+	if (object.contentType) headers.set("content-type", object.contentType);
+	else headers.set("content-type", "application/octet-stream");
 	headers.set("cache-control", "private, max-age=3600");
+	if (object.etag) headers.set("etag", object.etag);
 	return new Response(object.body, { headers });
 }
 

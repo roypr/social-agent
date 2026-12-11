@@ -3,8 +3,8 @@
  * the agent's research and writing.
  *
  * The agent decides *what* to publish; this module decides *how it is
- * delivered*: quality review, image generation, R2 storage, signed links, email
- * and history. Delivery logic lives here so it can be tested without a model.
+ * delivered*: quality review, image generation, object storage, signed links,
+ * email and history. Delivery logic lives here so it can be tested without a model.
  */
 
 import type { MutableModels } from "@earendil-works/pi-ai/models";
@@ -12,6 +12,7 @@ import { parseBrandProfile, type BrandProfile } from "./brand";
 import { loadSmtpConfig, type AppConfig, type Env, type SmtpConfig } from "./config";
 import { findRepetitiveTopics, PLATFORMS, type ContentItem, type ContentPackage } from "./content";
 import { renderEmail, platformLabel, type EmailItem, type EmailPlatformPost } from "./email/template";
+import type { ObjectStore } from "./lib/objects";
 import { completeText, generateImage, getTextModel } from "./lib/models";
 import { signMediaUrl } from "./lib/signing";
 import { sendSmtpEmail, type SendResult } from "./lib/smtp";
@@ -48,8 +49,8 @@ export interface PipelineDeps {
 	config: AppConfig;
 	env: Partial<Env>;
 	models: MutableModels;
-	/** Missing only where R2 is not enabled; images are then skipped and reported. */
-	bucket?: R2Bucket;
+	/** Missing only where object storage is not configured; images are then skipped and reported. */
+	store?: ObjectStore;
 	agent: ContentAgent;
 	/** Used to seed the brand profile on a fresh object. */
 	brandFallback?: string;
@@ -307,16 +308,17 @@ export async function runContentPipeline(deps: PipelineDeps, input: { runId: str
 	const imageLinks = new Map<number, string>();
 	let images = 0;
 	const imageModels = deps.config.imageModels;
-	const bucket = deps.bucket;
-	if (!bucket) notes.push("Media storage is not configured (no R2 binding); images were skipped.");
-	for (const [index, item] of (bucket ? items.entries() : [])) {
+	const store = deps.store;
+	if (!store) notes.push("Media storage is not configured; images were skipped.");
+	for (const [index, item] of (store ? items.entries() : [])) {
 		try {
 			const image = await generateImage(deps.models, imageModels, item.image_prompt);
 			const key = `generated/${input.runId}/${index + 1}-${slugify(item.topic)}.${extensionFor(image.mimeType)}`;
 			const bytes = base64ToBytes(image.data);
-			await bucket!.put(key, bytes, {
-				httpMetadata: { contentType: image.mimeType, cacheControl: "private, max-age=86400" },
-				customMetadata: { runId: input.runId, model: image.model, topic: item.topic.slice(0, 100) },
+			await store!.put(key, bytes, {
+				contentType: image.mimeType,
+				cacheControl: "private, max-age=86400",
+				metadata: { runId: input.runId, model: image.model, topic: item.topic.slice(0, 100) },
 			});
 			item.image_key = key;
 			deps.repo.recordMedia({ key, contentType: image.mimeType, size: bytes.byteLength, runId: input.runId, createdAt: now() });

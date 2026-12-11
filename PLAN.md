@@ -21,7 +21,7 @@ The system does not publish directly to social media. All content is delivered f
 - AI-based topic selection.
 - Social media content generation.
 - AI image generation.
-- Cloudflare R2 media storage.
+- Object media storage (Cloudflare R2 or S3-compatible).
 - Email delivery through user-provided SMTP credentials.
 - Persistent history to avoid repetitive content.
 - Basic execution logs and error handling.
@@ -48,7 +48,7 @@ The system does not publish directly to social media. All content is delivered f
 | Scheduling | Agents SDK Scheduler | Two daily executions |
 | AI model access | OpenRouter | Text and image generation |
 | Trend research | Google Trends RSS + industry RSS | Discover current topics |
-| Media storage | Cloudflare R2 | Store generated images |
+| Media storage | Cloudflare R2 or S3-compatible object store | Store generated images |
 | Persistence | Agent SQLite storage | Instructions, history and execution records |
 | Email | User-provided SMTP | Deliver generated content |
 | Deployment | Cloudflare Workers | Host and execute the agent |
@@ -63,7 +63,7 @@ The system does not publish directly to social media. All content is delivered f
 6. Agent researches the selected topics.
 7. Agent generates social media content.
 8. Agent generates accompanying images.
-9. Images are saved to Cloudflare R2.
+9. Images are saved to the configured object store (R2 or S3-compatible).
 10. Agent prepares an email containing captions, source references and media download links.
 11. Agent sends the email through SMTP.
 12. Agent records the execution result and goes idle.
@@ -127,11 +127,11 @@ Use the agent's SQLite database for:
 - Execution history.
 - Error records.
 
-Use Cloudflare R2 for:
+Use the configured object store for (R2 native binding, or any S3-compatible endpoint through `MEDIA_DRIVER=s3`):
 - Generated images.
 - Optional uploaded reference images.
 
-Keep the R2 bucket private. Generate temporary download URLs or provide an authenticated Worker download endpoint.
+Keep the bucket private. Generate temporary download URLs or provide an authenticated Worker download endpoint.
 
 ### Email
 
@@ -162,7 +162,7 @@ Keep the initial toolset small.
 | `search_trends` | Collect current trends and RSS entries |
 | `fetch_source` | Retrieve and extract relevant source material |
 | `generate_image` | Generate an image through OpenRouter |
-| `save_media` | Store generated media in R2 |
+| `save_media` | Store generated media in the object store |
 | `send_email` | Deliver the completed content package |
 
 Tools should have clear input and output schemas.
@@ -328,11 +328,11 @@ Quality checks should cover:
 2. Implement `generate_image`.
 3. Generate images from the content-specific prompts.
 4. Retrieve image data.
-5. Upload images to R2 using `save_media`.
+5. Upload images to the object store using `save_media`.
 6. Store object keys and metadata.
 7. Generate temporary download links.
 
-**Acceptance test:** Generated images can be retrieved from private R2 storage through valid download links.
+**Acceptance test:** Generated images can be retrieved from the private object store through valid download links.
 
 ### Phase 7: SMTP email delivery
 
@@ -400,7 +400,7 @@ Run a complete execution:
 - Research sources.
 - Generate content.
 - Generate images.
-- Save images to R2.
+- Save images to the configured object store.
 - Send the email.
 - Verify the download links.
 - Verify execution history.
@@ -435,7 +435,7 @@ Set reasonable execution limits to prevent runaway model usage.
 4. Brand configuration template.
 5. Trend research tools.
 6. OpenRouter integration.
-7. R2 media storage integration.
+7. Object storage integration (R2 or S3-compatible).
 8. SMTP email integration.
 9. Deployment instructions.
 10. Testing guide and sample execution logs.
@@ -449,7 +449,7 @@ The proof of concept is complete when:
 - It retrieves relevant current information.
 - It independently selects topics and produces social media content.
 - It generates accompanying images.
-- It stores images in Cloudflare R2.
+- It stores images in the configured object store.
 - It emails a complete content package.
 - It retains sufficient history to avoid obvious repetition.
 - It can recover from ordinary transient failures.

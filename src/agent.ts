@@ -16,6 +16,7 @@ import { Lifecycle } from "agents/lifecycle";
 import { Scheduler } from "agents/schedules";
 import brandMarkdown from "brand.md";
 import { loadConfig, requireOpenRouterKey, type AppConfig, type Env } from "./config";
+import { createObjectStore } from "./lib/objects";
 import { createModelGateway } from "./lib/models";
 import { summariseTranscript } from "./lib/transcript";
 import { runContentPipeline, type AgentRunInput, type AgentRunResult, type ContentAgent, type PipelineOutcome } from "./pipeline";
@@ -162,7 +163,7 @@ export class SocialAgent extends DurableObject<Env> {
 					config: this.config,
 					env: this.env,
 					models: this.models,
-					bucket: this.env.MEDIA,
+					store: createObjectStore(this.env),
 					agent: this.contentAgent,
 					brandFallback: brandMarkdown,
 					log: (event, data) => repo.log(runId, "info", event, data),

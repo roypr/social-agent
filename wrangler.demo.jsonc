@@ -1,11 +1,12 @@
 /**
- * Deployment without R2.
+ * Deployment without media storage.
  *
  * `wrangler.jsonc` is the intended configuration: images are stored in the
  * private `social-agent-media` R2 bucket. Accounts where R2 has not been enabled
  * cannot create that bucket, so this variant deploys the same agent, schedule,
- * persistence, OpenRouter and SMTP wiring with media storage disabled. The run
- * reports a note instead of failing, and the /media route returns 503.
+ * persistence, OpenRouter and SMTP wiring with media storage disabled
+ * (`MEDIA_DRIVER=none`). The run reports a note instead of failing, and the
+ * /media route returns 503.
  *
  * Deploy with: npx wrangler deploy -c wrangler.demo.jsonc
  */
@@ -32,7 +33,8 @@
 		"MAX_TURNS": "12",
 		"HISTORY_DAYS": "14",
 		"MAX_PACKAGE_ITEMS": "3",
-		"INDUSTRY_FEEDS": "https://techcrunch.com/feed/ https://feeds.arstechnica.com/arstechnica/index,https://www.techmeme.com/feed.xml",
-		"PUBLIC_BASE_URL": "https://social-agent.siphon-social-agent.workers.dev"
+		"INDUSTRY_FEEDS": "https://techcrunch.com/feed/,https://feeds.arstechnica.com/arstechnica/index,https://www.techmeme.com/feed.xml",
+		"PUBLIC_BASE_URL": "https://social-agent.siphon-social-agent.workers.dev",
+		"MEDIA_DRIVER": "none"
 	}
 }

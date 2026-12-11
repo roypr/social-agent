@@ -12,6 +12,21 @@ export interface Env {
 	/** Private R2 bucket for generated images. Absent only where R2 is not enabled. */
 	MEDIA?: R2Bucket;
 
+	/** Object storage driver for generated media: "r2" | "s3" | "none" (see lib/objects/factory.ts). */
+	MEDIA_DRIVER?: string;
+	/** S3-compatible endpoint, e.g. https://s3.eu-central-1.amazonaws.com or the OCI compat endpoint. */
+	S3_ENDPOINT?: string;
+	/** Credential region — part of the SigV4 scope, e.g. "eu-central-1" (AWS) or "eu-frankfurt-1" (OCI). */
+	S3_REGION?: string;
+	S3_BUCKET?: string;
+	/** "true" (default) → path-style URLs; "false" → virtual-host style. */
+	S3_FORCE_PATH_STYLE?: string;
+	/** Static S3 credentials. Secrets: set with `wrangler secret put`, never `vars`. */
+	S3_ACCESS_KEY_ID?: string;
+	S3_SECRET_ACCESS_KEY?: string;
+	/** Secret, AWS temporary credentials only. */
+	S3_SESSION_TOKEN?: string;
+
 	OPENROUTER_API_KEY: string;
 
 	SMTP_HOST: string;
@@ -59,10 +74,10 @@ export interface AppConfig {
 
 const DEFAULTS = {
 	agentName: "social-agent",
-	textModel: "anthropic/claude-haiku-5.5",
-	reviewModel: "anthropic/claude-haiku-5.5",
-	imageModel: "recraft/recraft-v4.1-flash",
-	imageFallbacks: ["black-forest-labs/flux-3-image-klein", "meta/muse-image"],
+	textModel: "z-ai/glm-5.3-flash",
+	reviewModel: "z-ai/glm-5.3-flash",
+	imageModel: "meta/muse-image",
+	imageFallbacks: ["recraft/recraft-v4.1-flash", "black-forest-labs/flux-3-image-klein"],
 	maxOutputTokens: 8192,
 	maxTurns: 12,
 	historyDays: 14,

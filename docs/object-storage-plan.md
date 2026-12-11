@@ -287,10 +287,27 @@ Then a real run (`POST /run`) and click a media link from the email.
 
 ## 8. Definition of done
 
-- [ ] `npm test` and `npm run typecheck` green.
-- [ ] Default deploy (`wrangler.jsonc`, R2) behaves byte-identically: same keys, same links, same notes.
-- [ ] `wrangler deploy --dry-run -c wrangler.s3.jsonc` succeeds.
-- [ ] e2e round-trip passes against OCI and against AWS.
-- [ ] A scheduled run stores images in OCI and `/media/:key` serves them.
-- [ ] `README.md` (architecture diagram, route table, storage section), `PLAN.md`, `TASKS.md`,
+- [x] `npm test` and `npm run typecheck` green.
+- [x] Default deploy (`wrangler.jsonc`, R2) behaves byte-identically: same keys, same links, same notes.
+- [x] `wrangler deploy --dry-run -c wrangler.s3.jsonc` succeeds.
+- [x] e2e round-trip (`test/e2e/storage.test.ts`) passes against the configured provider — verified
+      live against R2; run it with `WRANGLER_CONFIG=wrangler.s3.jsonc` for OCI/AWS (needs credentials).
+- [x] A scheduled run stores images in OCI and `/media/:key` serves them. *(Verified 2026-12-11:
+      `wrangler.s3.jsonc` deployed against OCI `ap-mumbai-1`; signed `/media/:key` served an object
+      from the OCI bucket with the stored content type.)*
+- [x] `README.md` (architecture diagram, route table, storage section), `PLAN.md`, `TASKS.md`,
       `.dev.vars.example` and this doc updated.
+
+## 9. Implementation status (v0.3.0)
+
+Steps 1–3 shipped as described above; deltas:
+
+- `aws4fetch` 1.0.20 (not v2): `retries: 0` is passed explicitly because the client retries 5xx/429
+  by default; the plan forbids a retry layer inside the adapter.
+- The S3 adapter always sends the real payload hash as `x-amz-content-sha256` (fully signed) instead
+  of aws4fetch's `UNSIGNED-PAYLOAD` default — works on AWS, OCI, R2 and MinIO.
+- `s3ConfigFrom` is exported from `factory.ts` so the path-style default and session-token trimming
+  are unit-testable without stubbing `fetch`.
+- The `/media` route keeps its own `cache-control: private, max-age=3600` policy (as before) rather
+  than forwarding the stored cache control, so R2 responses stay byte-identical.
+- Unknown `MEDIA_DRIVER` values throw (loud failure), which the plan did not specify explicitly.

@@ -1,5 +1,6 @@
 import { env, exports } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
+import { r2Store } from "../../src/lib/objects";
 import { signMediaUrl } from "../../src/lib/signing";
 
 const BASE = "https://agent.example.workers.dev";
@@ -104,7 +105,7 @@ describe("worker HTTP surface", () => {
 		const bytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
 
 		it("serves an object with a valid signature", async () => {
-			await env.MEDIA.put(key, bytes, { httpMetadata: { contentType: "image/png" } });
+			await r2Store(env.MEDIA).put(key, bytes, { contentType: "image/png" });
 			const signed = await signMediaUrl({ key, secret: env.DOWNLOAD_SIGNING_SECRET, baseUrl: BASE, ttlSeconds: 600 });
 			const response = await fetchWorker(new URL(signed.url).pathname + new URL(signed.url).search);
 			expect(response.status).toBe(200);

@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { loadConfig, type Env } from "../../src/config";
 import type { ContentItem, ContentPackage } from "../../src/content";
 import { runContentPipeline, type AgentRunInput, type ContentAgent } from "../../src/pipeline";
+import { r2Store } from "../../src/lib/objects";
 import { Repository, sqlAdapter } from "../../src/storage";
 
 const PNG = btoa("fake-png-bytes");
@@ -95,7 +96,7 @@ describe("runContentPipeline", () => {
 					config,
 					env: PIPELINE_ENV,
 					models: imageModels() as never,
-					bucket: env.MEDIA,
+					store: r2Store(env.MEDIA!),
 					agent: fakeAgent(packageOf(item(1, "AI billing at the counter"), item(2, "Inventory accuracy in stores"))),
 					skipReview: true,
 					log: (event, data) => repo.log(runId, "info", event, data),
@@ -123,13 +124,18 @@ describe("runContentPipeline", () => {
 			const mediaLinks = [...new Map(matches.map((match) => [match[1], match])).values()];
 			expect(mediaLinks).toHaveLength(2);
 
-			// The linked objects really exist in the private bucket.
+			// The linked objects really exist in the private bucket: one direct
+			// R2 read (proves the bytes landed in the binding) and one through the
+			// adapter (proves the surfaced metadata round-trips).
+			const store = r2Store(env.MEDIA!);
 			for (const match of mediaLinks) {
 				const key = decodeURIComponent(match[1]);
 				expect(key).toMatch(new RegExp(`^generated/${runId}/`));
 				const object = await env.MEDIA.get(key);
 				expect(object).not.toBeNull();
 				expect(object?.httpMetadata?.contentType).toBe("image/png");
+				const viaStore = await store.get(key);
+				expect(viaStore?.contentType).toBe("image/png");
 				expect(repo.getMedia(key)).toMatchObject({ contentType: "image/png", runId });
 			}
 
@@ -149,7 +155,7 @@ describe("runContentPipeline", () => {
 					config,
 					env: PIPELINE_ENV,
 					models: imageModels() as never,
-					bucket: env.MEDIA,
+					store: r2Store(env.MEDIA!),
 					agent: fakeAgent(packageOf(item(1, "AI billing at the retail counter"), item(2, "Warehouse dispatch automation"))),
 					skipReview: true,
 					sendEmail: async (_smtp, message) => ({ attempts: 1, recipients: message.to }),
@@ -170,7 +176,7 @@ describe("runContentPipeline", () => {
 					config,
 					env: PIPELINE_ENV,
 					models: reviewModels('{"drop":[{"index":0,"reason":"unsupported statistic"}],"notes":["tone is good"]}', imageModels()),
-					bucket: env.MEDIA,
+					store: r2Store(env.MEDIA!),
 					agent: fakeAgent(packageOf(item(1), item(2))),
 					sendEmail: async (_smtp, message) => ({ attempts: 1, recipients: message.to }),
 				},
@@ -192,7 +198,7 @@ describe("runContentPipeline", () => {
 					config: { ...config, imageModels: ["blocked"] },
 					env: PIPELINE_ENV,
 					models: imageModels(["blocked"]) as never,
-					bucket: env.MEDIA,
+					store: r2Store(env.MEDIA!),
 					agent: fakeAgent(packageOf(item(1), item(2))),
 					skipReview: true,
 					sendEmail: async (_smtp, message) => {
@@ -218,7 +224,7 @@ describe("runContentPipeline", () => {
 						config,
 						env: PIPELINE_ENV,
 						models: imageModels() as never,
-						bucket: env.MEDIA,
+						store: r2Store(env.MEDIA!),
 						agent: fakeAgent(undefined),
 						skipReview: true,
 						sendEmail: async () => ({ attempts: 1, recipients: [] }),
@@ -238,7 +244,7 @@ describe("runContentPipeline", () => {
 						config,
 						env: { ...PIPELINE_ENV, DOWNLOAD_SIGNING_SECRET: "" },
 						models: imageModels() as never,
-						bucket: env.MEDIA,
+						store: r2Store(env.MEDIA!),
 						agent: fakeAgent(packageOf(item(1), item(2))),
 						skipReview: true,
 						sendEmail: async (_smtp, message) => ({ attempts: 1, recipients: message.to }),
