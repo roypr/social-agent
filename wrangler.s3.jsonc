@@ -1,0 +1,54 @@
+/**
+ * Deployment with S3-compatible object storage instead of the R2 binding.
+ *
+ * Targets AWS S3, OCI Object Storage (S3 Compatibility API), Backblaze B2 or
+ * MinIO — anything that speaks SigV4 PUT/GET/DELETE. Replace the S3_ENDPOINT /
+ * S3_REGION / S3_BUCKET placeholders below for the provider (recipes in
+ * README.md), then set the credentials as secrets; they must never live in
+ * this file:
+ *
+ *   npx wrangler secret put S3_ACCESS_KEY_ID -c wrangler.s3.jsonc
+ *   npx wrangler secret put S3_SECRET_ACCESS_KEY -c wrangler.s3.jsonc
+ *   npx wrangler secret put S3_SESSION_TOKEN -c wrangler.s3.jsonc  # AWS temporary credentials only
+ *
+ * Object keys match the R2 layout (`generated/<runId>/…`), so download links
+ * already sitting in inboxes keep resolving after a cutover.
+ *
+ * Deploy with: npx wrangler deploy -c wrangler.s3.jsonc
+ */
+{
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"name": "social-agent",
+	"main": "src/index.ts",
+	"compatibility_date": "2026-12-08",
+	"compatibility_flags": ["nodejs_compat"],
+	"upload_source_maps": true,
+	"observability": { "enabled": true, "head_sampling_rate": 1 },
+	"durable_objects": {
+		"bindings": [{ "name": "AGENT", "class_name": "SocialAgent" }]
+	},
+	"migrations": [{ "tag": "v1", "new_sqlite_classes": ["SocialAgent"] }],
+	"rules": [{ "type": "Text", "globs": ["brand.md"], "fallthrough": true }],
+	"vars": {
+		"AGENT_NAME": "social-agent",
+		"TEXT_MODEL": "z-ai/glm-5.3-flash",
+		"REVIEW_MODEL": "z-ai/glm-5.3-flash",
+		"IMAGE_MODEL": "meta/muse-image",
+		"IMAGE_MODEL_FALLBACKS": "recraft/recraft-v4.1-flash,black-forest-labs/flux-3-image-klein",
+		"MAX_OUTPUT_TOKENS": "8192",
+		"MAX_TURNS": "12",
+		"HISTORY_DAYS": "14",
+		"MAX_PACKAGE_ITEMS": "3",
+		"INDUSTRY_FEEDS": "https://techcrunch.com/feed/,https://feeds.arstechnica.com/arstechnica/index,https://www.techmeme.com/feed.xml",
+		"PUBLIC_BASE_URL": "https://social-agent.siphon-social-agent.workers.dev",
+		// Object storage: S3-compatible. Secrets (S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY,
+		// S3_SESSION_TOKEN) are set with `wrangler secret put`, never here.
+		"MEDIA_DRIVER": "s3",
+		// OCI endpoint from the provided tenancy namespace and Mumbai region.
+		"S3_ENDPOINT": "https://bmshmkwlv9r3.compat.objectstorage.ap-mumbai-1.oraclecloud.com",
+		"S3_REGION": "ap-mumbai-1",
+		"S3_BUCKET": "social-agent-media",
+		// Path-style for OCI/R2/MinIO/B2; set "false" only for AWS virtual-host style.
+		"S3_FORCE_PATH_STYLE": "true"
+	}
+}

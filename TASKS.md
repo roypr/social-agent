@@ -56,4 +56,27 @@ Derived from [PLAN.md](./PLAN.md). Each task names its concrete deliverable.
 ## Phase 10 — Delivery
 - [x] T30 README with setup, secrets, deploy and operations instructions.
 - [x] T31 Deploy to Cloudflare (Worker + DO), verify scheduled registration and a live run.
-      Deployed at https://social-agent.siphon-social-agent.workers.dev; R2 pending account enablement.
+      Deployed at https://social-agent.siphon-social-agent.workers.dev (S3 variant, see T36).
+
+## Phase 11 — Pluggable object storage (R2 / AWS S3 / OCI)
+Derived from [docs/object-storage-plan.md](./docs/object-storage-plan.md).
+- [x] T32 `src/lib/objects/{types,r2,index}.ts` — `ObjectStore` contract, R2 adapter, re-exports.
+      `PipelineDeps.bucket` replaced by `store`; `/media/:key` reads through the store.
+- [x] T33 `src/lib/objects/s3.ts` — S3-compatible adapter (AWS, OCI compat API, B2, MinIO) via
+      `aws4fetch`, with unit tests asserting addressing, signing, metadata and error mapping.
+- [x] T34 `src/lib/objects/factory.ts` + `Env` additions — driver resolution (`MEDIA_DRIVER`:
+      `r2` | `s3` | `none`, auto-detect otherwise) with loud failure on incomplete config;
+      `wrangler.s3.jsonc` deployment variant; `wrangler.demo.jsonc` sets `MEDIA_DRIVER=none`.
+- [x] T35 `test/e2e/storage.test.ts` — live put/get/delete round-trip gated by `RUN_E2E=1`
+      (`WRANGLER_CONFIG=wrangler.s3.jsonc` selects the S3 variant).
+
+## Phase 12 — Production cutover to OCI Object Storage
+- [x] T36 Configure `wrangler.s3.jsonc` for OCI (`ap-mumbai-1`, bucket `social-agent-media`,
+  path-style) and deploy it over the demo deployment; the DO kept its SQLite history and schedules.
+- [x] T37 Preferred models wired as configuration: `z-ai/glm-5.3-flash` for text and review,
+  `meta/muse-image` for images with recraft and flux fallbacks.
+- [x] T38 Verified live: `RUN_E2E=1 WRANGLER_CONFIG=wrangler.s3.jsonc npm run test:e2e` green
+  (agent run, image, SMTP, RSS, OCI round-trip) and a signed `/media/:key` link served an OCI object
+  from production with the right content type.
+- [x] T39 `ADMIN_TOKEN` gate live on `/run`, `/brand`, `/status` (401 without a token; `/` and
+  `/health` public).
