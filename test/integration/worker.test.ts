@@ -8,6 +8,13 @@ function fetchWorker(path: string, init?: RequestInit): Promise<Response> {
 	return exports.default.fetch(new Request(`${BASE}${path}`, init));
 }
 
+/** Same request, plus the offline admin token from OFFLINE_BINDINGS. */
+function fetchAuthed(path: string, init?: RequestInit): Promise<Response> {
+	const headers = new Headers(init?.headers);
+	headers.set("authorization", `Bearer ${env.ADMIN_TOKEN}`);
+	return exports.default.fetch(new Request(`${BASE}${path}`, { ...init, headers }));
+}
+
 describe("worker HTTP surface", () => {
 	it("describes itself at the root", async () => {
 		const response = await fetchWorker("/");
@@ -27,14 +34,14 @@ describe("worker HTTP surface", () => {
 
 	it("accepts a brand update, rejects an empty one and reflects the change", async () => {
 		const markdown = "# Brand profile\n\n## Overall tone\nWarm but brief.\n";
-		const ok = await fetchWorker("/brand", { method: "PUT", body: markdown });
+		const ok = await fetchAuthed("/brand", { method: "PUT", body: markdown });
 		expect(ok.status).toBe(200);
 
 		const health = (await (await fetchWorker("/health")).json()) as { brandUpdatedAt: number };
 		const saved = (await ok.json()) as { updatedAt: number };
 		expect(health.brandUpdatedAt).toBe(saved.updatedAt);
 
-		const rejected = await fetchWorker("/brand", { method: "PUT", body: "nope" });
+		const rejected = await fetchAuthed("/brand", { method: "PUT", body: "nope" });
 		expect(rejected.status).toBe(400);
 	});
 
@@ -44,12 +51,52 @@ describe("worker HTTP surface", () => {
 	});
 
 	it("reports a failed manual run instead of throwing", async () => {
-		const response = await fetchWorker("/run", { method: "POST", body: JSON.stringify({ slot: "evening" }) });
+		const response = await fetchAuthed("/run", { method: "POST", body: JSON.stringify({ slot: "evening" }) });
 		// Offline sandbox key: the run is recorded as failed and the API says so.
 		expect(response.status).toBe(409);
 		const body = (await response.json()) as { status: string; reason?: string };
 		expect(body.status).toBe("failed");
 		expect(body.reason).toBeTruthy();
+	});
+
+	describe("admin token gate", () => {
+		it("keeps /health, / and the signed media downloads public", async () => {
+			expect((await fetchWorker("/health")).status).toBe(200);
+			expect((await fetchWorker("/")).status).toBe(200);
+		});
+
+		it("rejects the protected routes without a token", async () => {
+			const denied = await fetchWorker("/status");
+			expect(denied.status).toBe(401);
+			expect(denied.headers.get("www-authenticate")).toContain("Bearer");
+			expect((await fetchWorker("/run", { method: "POST", body: "{}" })).status).toBe(401);
+			expect((await fetchWorker("/brand", { method: "PUT", body: "# Brand\n\n## Tone\nWarm.\n" })).status).toBe(401);
+		});
+
+		it("rejects a wrong token, a truncated token and a non-bearer scheme", async () => {
+			const truncated = { authorization: `Bearer ${env.ADMIN_TOKEN.slice(0, 8)}` };
+			expect((await fetchWorker("/status", { headers: truncated })).status).toBe(401);
+			expect((await fetchWorker("/status", { headers: { authorization: "Basic dXNlcjpwYXNz" } })).status).toBe(401);
+		});
+
+		it("does not touch the brand when the token is rejected", async () => {
+			const ok = await fetchAuthed("/brand", { method: "PUT", body: "# Brand profile\n\n## Overall tone\nWarm but brief.\n" });
+			expect(ok.status).toBe(200);
+
+			const before = (await (await fetchWorker("/health")).json()) as { brandUpdatedAt: number };
+			const denied = await fetchWorker("/brand", { method: "PUT", body: "# Hostile brand\n\n## Overall tone\nAngry.\n" });
+			expect(denied.status).toBe(401);
+
+			const after = (await (await fetchWorker("/health")).json()) as { brandUpdatedAt: number };
+			expect(after.brandUpdatedAt).toBe(before.brandUpdatedAt);
+		});
+
+		it("accepts /status with the token", async () => {
+			const response = await fetchAuthed("/status");
+			expect(response.status).toBe(200);
+			const body = (await response.json()) as { name: string };
+			expect(body.name).toBe("social-agent");
+		});
 	});
 
 	describe("media downloads", () => {

@@ -24,15 +24,15 @@
 	"rules": [{ "type": "Text", "globs": ["brand.md"], "fallthrough": true }],
 	"vars": {
 		"AGENT_NAME": "social-agent",
-		"TEXT_MODEL": "anthropic/claude-haiku-5.5",
-		"REVIEW_MODEL": "anthropic/claude-haiku-5.5",
-		"IMAGE_MODEL": "recraft/recraft-v4.1-flash",
-		"IMAGE_MODEL_FALLBACKS": "black-forest-labs/flux-3-image-klein,meta/muse-image",
+		"TEXT_MODEL": "z-ai/glm-5.3-flash",
+		"REVIEW_MODEL": "z-ai/glm-5.3-flash",
+		"IMAGE_MODEL": "meta/muse-image",
+		"IMAGE_MODEL_FALLBACKS": "black-forest-labs/flux-3-image-klein,recraft/recraft-v4.1-flash",
 		"MAX_OUTPUT_TOKENS": "8192",
 		"MAX_TURNS": "12",
 		"HISTORY_DAYS": "14",
 		"MAX_PACKAGE_ITEMS": "3",
-		"INDUSTRY_FEEDS": "https://techcrunch.com/feed/,https://www.retaildive.com/feeds/news/",
+		"INDUSTRY_FEEDS": "https://techcrunch.com/feed/ https://feeds.arstechnica.com/arstechnica/index,https://www.techmeme.com/feed.xml",
 		"PUBLIC_BASE_URL": "https://social-agent.siphon-social-agent.workers.dev"
 	}
 }

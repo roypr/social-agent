@@ -24,6 +24,9 @@ export interface Env {
 	/** HMAC key for expiring media download links. */
 	DOWNLOAD_SIGNING_SECRET: string;
 
+	/** Bearer token guarding the operational HTTP routes (/run, /brand, /status). */
+	ADMIN_TOKEN: string;
+
 	// `vars` from wrangler.jsonc. Optional so tests can supply a subset.
 	AGENT_NAME?: string;
 	TEXT_MODEL?: string;

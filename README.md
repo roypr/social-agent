@@ -65,6 +65,7 @@ cp .dev.vars.example .dev.vars      # then fill in the secrets
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD` | Submission server; 587 + STARTTLS expected |
 | `SMTP_FROM`, `SMTP_TO` | `SMTP_TO` accepts a comma-separated list |
 | `DOWNLOAD_SIGNING_SECRET` | 16+ random characters; signs the expiring media links |
+| `ADMIN_TOKEN` | 16+ random characters; bearer token for `/run`, `/brand` and `/status` |
 
 `wrangler.jsonc` sets the rest as `vars` (models, turn budget, feeds, base URL). Model ids are
 configuration, not code.
@@ -77,6 +78,9 @@ npx wrangler r2 bucket create social-agent-media
 npx wrangler deploy
 ```
 
+Until `ADMIN_TOKEN` is set in production, `/run`, `/brand` and `/status` answer 500: the
+auth gate fails closed instead of staying open.
+
 `wrangler.demo.jsonc` is the same worker **without** the R2 binding, for accounts where R2 has not
 been enabled: images are skipped and reported in the email, `/media` returns 503. Deploy it with
 `npx wrangler deploy -c wrangler.demo.jsonc`.
@@ -88,25 +92,34 @@ email are absolute, and deploy again.
 
 ```sh
 npm run dev
-curl -X POST localhost:8787/run -H 'content-type: application/json' -d '{"slot":"morning"}'
+# ADMIN_TOKEN lives in .dev.vars; send it as a bearer token:
+curl -X POST localhost:8787/run \
+  -H 'content-type: application/json' \
+  -H "authorization: Bearer $ADMIN_TOKEN" \
+  -d '{"slot":"morning"}'
 ```
 
 The Durable Object starts on first request and registers both schedules.
 
 ## HTTP surface
 
-| Route | Purpose |
-|---|---|
-| `GET /health` | Liveness, registered schedules (cron + next run), last run |
-| `GET /status` | Last 10 runs with stats and the 20 most recent log entries |
-| `POST /run` | Manual execution, body `{"slot":"morning"\|"evening"}`; returns the outcome (409 when the run failed) |
-| `PUT /brand` | Replace the brand profile with the Markdown body |
-| `GET /media/:key?exp=&sig=` | Signed, expiring download from the private R2 bucket |
+| Route | Purpose | Auth |
+|---|---|---|
+| `GET /health` | Liveness, registered schedules (cron + next run), last run | None |
+| `GET /status` | Last 10 runs with stats and the 20 most recent log entries | Admin token |
+| `POST /run` | Manual execution, body `{"slot":"morning"\|"evening"}`; returns the outcome (409 when the run failed) | Admin token |
+| `PUT /brand` | Replace the brand profile with the Markdown body | Admin token |
+| `GET /media/:key?exp=&sig=` | Signed, expiring download from the private R2 bucket | Signed link |
+
+Protected routes expect `Authorization: Bearer <ADMIN_TOKEN>` and answer 401 without it.
+The gate fails closed: an unset or too-short `ADMIN_TOKEN` disables them (500) instead of leaving
+them open. `/` and `/health` stay public, and `/media` keeps its own expiring signatures so email
+recipients never need the token.
 
 ## Testing
 
 ```sh
-npm test              # 117 unit + integration tests, offline and deterministic
+npm test              # 129 unit + integration tests, offline and deterministic
 npm run test:unit
 npm run test:integration
 npm test:all          # also runs the live suite (spends a few cents and sends a real email)
@@ -151,6 +164,10 @@ What the suites cover, mapped to the plan's testing guide:
 - **Cost controls.** Completion budgets are clamped (`MAX_OUTPUT_TOKENS`), turn count is capped,
   image models fall back on region/availability errors, and every run records tokens, cost, tool
   calls and duration.
+- **Bearer-token gate on the operational routes.** One shared secret (`ADMIN_TOKEN`) instead of
+  accounts or sessions: `/run`, `/brand` and `/status` require `Authorization: Bearer <token>`,
+  compared in constant time over SHA-256 digests. An unset or too-short token fails closed (500),
+  `/health` and `/` stay public for uptime checks, and `/media` keeps its expiring signatures.
 
 ## Known limitations
 

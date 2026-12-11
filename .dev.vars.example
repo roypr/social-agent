@@ -8,6 +8,8 @@ SMTP_FROM=agent@example.com
 SMTP_TO=owner@example.com
 # Signs the expiring media download links (/media/:key?exp=&sig=).
 DOWNLOAD_SIGNING_SECRET=change-me-to-a-long-random-string
+# Bearer token guarding /run, /brand and /status (16+ random characters).
+ADMIN_TOKEN=change-me-to-a-long-random-string
 # Optional overrides of the defaults in wrangler.jsonc `vars`.
 # TEXT_MODEL=anthropic/claude-sonnet-5
 # INDUSTRY_FEEDS=https://example.com/feed.xml,https://example.org/rss

@@ -1,10 +1,13 @@
 /**
  * Worker entry point. There is no dashboard: the HTTP surface is limited to
  * operations (health/status), a manual trigger, brand updates and the signed
- * media download route that the email links to.
+ * media download route that the email links to. The operational routes
+ * (/run, /brand, /status) require the ADMIN_TOKEN bearer token (./lib/auth);
+ * /health, / and the signed media downloads stay public.
  */
 
 import { loadConfig, requireSigningSecret, type Env } from "./config";
+import { guardAdmin } from "./lib/auth";
 import { verifyMediaSignature } from "./lib/signing";
 import type { AgentStatus, SocialAgent } from "./agent";
 
@@ -62,15 +65,23 @@ export default {
 		try {
 			if (path === "/health") return json(await agentFor(env).health());
 
-			if (path === "/status") return json(await agentFor(env).status());
+			if (path === "/status") {
+				const denied = await guardAdmin(request, env);
+				if (denied) return denied;
+				return json(await agentFor(env).status());
+			}
 
 			if (path === "/brand" && request.method === "PUT") {
+				const denied = await guardAdmin(request, env);
+				if (denied) return denied;
 				const markdown = await request.text();
 				if (markdown.trim().length < 20) return json({ ok: false, error: "Brand profile looks empty" }, 400);
 				return json(await agentFor(env).setBrand(markdown));
 			}
 
 			if (path === "/run" && request.method === "POST") {
+				const denied = await guardAdmin(request, env);
+				if (denied) return denied;
 				const body = (await request.json().catch(() => ({}))) as { slot?: "morning" | "evening" };
 				const slot = body.slot === "evening" ? "evening" : "morning";
 				const outcome = await agentFor(env).runNow(slot);
@@ -90,9 +101,9 @@ export default {
 					lastRun: status.lastRun,
 					endpoints: {
 						"GET /health": "agent liveness, schedules and last run",
-						"GET /status": "recent runs and logs",
-						"POST /run": 'manual content run, body {"slot":"morning"|"evening"}',
-						"PUT /brand": "replace the brand profile (Markdown body)",
+						"GET /status": "recent runs and logs (admin token)",
+						"POST /run": 'manual content run, body {"slot":"morning"|"evening"} (admin token)',
+						"PUT /brand": "replace the brand profile with a Markdown body (admin token)",
 						"GET /media/:key?exp=&sig=": "signed media download used by the email",
 					},
 				});

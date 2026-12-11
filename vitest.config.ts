@@ -21,6 +21,7 @@ export const OFFLINE_BINDINGS: Record<string, string> = {
 	SMTP_FROM: "agent@example.test",
 	SMTP_TO: "owner@example.test",
 	DOWNLOAD_SIGNING_SECRET: "offline-signing-secret-0123456789",
+	ADMIN_TOKEN: "offline-admin-token-0123456789",
 };
 
 export default defineConfig({
