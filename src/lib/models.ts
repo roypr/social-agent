@@ -67,25 +67,38 @@ export interface GeneratedImage {
  * Generates one image, trying each configured model in order. A model that is
  * unavailable in the caller's region (OpenRouter returns 403) falls through to
  * the next candidate instead of failing the run.
+ *
+ * `timeoutMs` is one deadline for the whole chain, not per attempt: a slow
+ * primary must not leave the fallbacks a fresh budget each, which would let a
+ * single image outrun the run.
  */
 export async function generateImage(
 	models: MutableModels,
 	modelIds: string[],
 	prompt: string,
+	options: { timeoutMs?: number } = {},
 ): Promise<GeneratedImage> {
+	const { timeoutMs } = options;
 	const failures: string[] = [];
+	const signal = timeoutMs && timeoutMs > 0 ? AbortSignal.timeout(timeoutMs) : undefined;
 	for (const id of modelIds) {
 		const model = models.getModelOfType("image", PROVIDER_ID, id) as ImageModel<typeof IMAGE_API> | undefined;
 		if (!model) {
 			failures.push(`${id}: not in the OpenRouter image catalog`);
 			continue;
 		}
-		const result = await models.generateImages(model, { input: [{ type: "text", text: prompt }] });
+		const result = await models.generateImages(
+			model,
+			{ input: [{ type: "text", text: prompt }] },
+			signal ? { signal } : undefined,
+		);
 		const part = result.output?.find((entry) => entry.type === "image");
 		if (result.stopReason === "stop" && part?.type === "image" && part.data) {
 			return { data: part.data, mimeType: part.mimeType || "image/png", model: id };
 		}
-		failures.push(`${id}: ${truncateError(result.errorMessage ?? `stopped with ${result.stopReason}`)}`);
+		const reason = signal?.aborted ? `timed out after ${timeoutMs}ms` : (result.errorMessage ?? `stopped with ${result.stopReason}`);
+		failures.push(`${id}: ${truncateError(reason)}`);
+		if (signal?.aborted) break; // no budget left for the remaining candidates
 	}
 	throw new Error(`Image generation failed. ${failures.join(" | ")}`);
 }

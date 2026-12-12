@@ -9,6 +9,7 @@ interface __BaseEnv_Env {
 	IMAGE_MODEL: "meta/muse-image";
 	IMAGE_MODEL_FALLBACKS: "recraft/recraft-v4.1-flash,black-forest-labs/flux-3-image-klein";
 	MAX_OUTPUT_TOKENS: "8192";
+	IMAGE_TIMEOUT_MS: "45000";
 	MAX_TURNS: "12";
 	HISTORY_DAYS: "14";
 	MAX_PACKAGE_ITEMS: "3";
@@ -39,7 +40,7 @@ type StringifyValues<EnvType extends Record<string, unknown>> = {
 	[Binding in keyof EnvType]: EnvType[Binding] extends string ? EnvType[Binding] : string;
 };
 declare namespace NodeJS {
-	interface ProcessEnv extends StringifyValues<Pick<Cloudflare.Env, "AGENT_NAME" | "TEXT_MODEL" | "REVIEW_MODEL" | "IMAGE_MODEL" | "IMAGE_MODEL_FALLBACKS" | "MAX_OUTPUT_TOKENS" | "MAX_TURNS" | "HISTORY_DAYS" | "MAX_PACKAGE_ITEMS" | "INDUSTRY_FEEDS" | "PUBLIC_BASE_URL" | "OPENROUTER_API_KEY" | "SMTP_HOST" | "SMTP_PORT" | "SMTP_USERNAME" | "SMTP_PASSWORD" | "SMTP_FROM" | "SMTP_TO" | "DOWNLOAD_SIGNING_SECRET" | "ADMIN_TOKEN" | "S3_ACCESS_KEY_ID" | "S3_SECRET_ACCESS_KEY">> {}
+	interface ProcessEnv extends StringifyValues<Pick<Cloudflare.Env, "AGENT_NAME" | "TEXT_MODEL" | "REVIEW_MODEL" | "IMAGE_MODEL" | "IMAGE_MODEL_FALLBACKS" | "IMAGE_TIMEOUT_MS" | "MAX_OUTPUT_TOKENS" | "MAX_TURNS" | "HISTORY_DAYS" | "MAX_PACKAGE_ITEMS" | "INDUSTRY_FEEDS" | "PUBLIC_BASE_URL" | "OPENROUTER_API_KEY" | "SMTP_HOST" | "SMTP_PORT" | "SMTP_USERNAME" | "SMTP_PASSWORD" | "SMTP_FROM" | "SMTP_TO" | "DOWNLOAD_SIGNING_SECRET" | "ADMIN_TOKEN" | "S3_ACCESS_KEY_ID" | "S3_SECRET_ACCESS_KEY">> {}
 }
 declare module "brand.md" {
 	const value: string;

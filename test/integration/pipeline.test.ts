@@ -5,6 +5,7 @@ import { loadConfig, type Env } from "../../src/config";
 import type { ContentItem, ContentPackage } from "../../src/content";
 import { runContentPipeline, type AgentRunInput, type ContentAgent } from "../../src/pipeline";
 import { r2Store } from "../../src/lib/objects";
+import { ObjectStoreError } from "../../src/lib/objects/types";
 import { Repository, sqlAdapter } from "../../src/storage";
 
 const PNG = btoa("fake-png-bytes");
@@ -119,6 +120,8 @@ describe("runContentPipeline", () => {
 			expect(sent[0].subject).toContain("Content package");
 			expect(sent[0].subject).toContain("2 ideas");
 			expect(sent[0].html).toContain("AI billing at the counter");
+			expect(sent[0].html).toContain("Image prompt");
+			expect(sent[0].html).toContain("A flat illustration of a retail counter, teal and navy palette");
 			expect(sent[0].html).toContain("https://news.example.com/1");
 			const matches = [...sent[0].html.matchAll(/https:\/\/agent\.example\.workers\.dev\/media\/([^"?]+)\?exp=\d+&amp;sig=[A-Za-z0-9_-]+/g)];
 			const mediaLinks = [...new Map(matches.map((match) => [match[1], match])).values()];
@@ -210,7 +213,45 @@ describe("runContentPipeline", () => {
 			);
 			expect(outcome.status).toBe("completed");
 			expect(outcome.images).toBe(0);
-			expect(outcome.notes.join(" ")).toContain("Image failed");
+			expect(outcome.notes.join(" ")).toContain("Image generation failed");
+			expect(html).toContain("No image for this idea");
+		});
+	});
+
+	it("reports a storage rejection separately from an image-generation failure", async () => {
+		await withRepo(async (repo) => {
+			let html = "";
+			const runId = `run_${crypto.randomUUID()}`;
+			const outcome = await runContentPipeline(
+				{
+					repo,
+					config,
+					env: PIPELINE_ENV,
+					models: imageModels() as never,
+					store: {
+						driver: "s3",
+						label: "s3:media-bucket",
+						put: async () => {
+							throw new ObjectStoreError("put", "generated/x.webp", 403, "<Code>SignatureDoesNotMatch</Code>");
+						},
+						get: async () => null,
+						delete: async () => undefined,
+					},
+					agent: fakeAgent(packageOf(item(1, "AI billing at the counter"))),
+					skipReview: true,
+					sendEmail: async (_smtp, message) => {
+						html = message.html;
+						return { attempts: 1, recipients: message.to };
+					},
+				},
+				{ runId, slot: "morning" },
+			);
+			const notes = outcome.notes.join(" ");
+			expect(outcome.status).toBe("completed");
+			expect(outcome.images).toBe(0);
+			expect(notes).toContain("Image upload failed");
+			expect(notes).not.toContain("Image generation failed");
+			expect(notes).toContain("HTTP 403");
 			expect(html).toContain("No image for this idea");
 		});
 	});

@@ -27,7 +27,12 @@ export function s3Store(config: S3StoreConfig): ObjectStore {
 		sessionToken: config.sessionToken,
 		service: "s3",
 		region: config.region,
-		retries: 0, // a failed call is surfaced; the scheduler retries the run
+		// Transient 5xx/429 responses are retried inside this client; a signature
+		// or policy error is returned on the first attempt, since retrying cannot
+		// change the outcome. PUT is idempotent (same key, same bytes), so a retry
+		// never duplicates an object — which is why the run reports the result in
+		// the same email instead of sending a follow-up.
+		retries: 2,
 	});
 
 	const endpoint = config.endpoint.replace(/\/+$/, "");
@@ -56,7 +61,7 @@ export function s3Store(config: S3StoreConfig): ObjectStore {
 			};
 			if (options.cacheControl) headers["cache-control"] = options.cacheControl;
 			for (const [name, value] of Object.entries(options.metadata ?? {})) {
-				headers[`x-amz-meta-${name.toLowerCase()}`] = value;
+				headers[`x-amz-meta-${name.toLowerCase()}`] = asciiHeaderValue(value);
 			}
 			const response = await client.fetch(objectUrl(key), { method: "PUT", headers, body });
 			if (!response.ok) await failure("put", key, response);
@@ -79,6 +84,24 @@ export function s3Store(config: S3StoreConfig): ObjectStore {
 			if (!response.ok && response.status !== 404) await failure("delete", key, response);
 		},
 	};
+}
+
+/**
+ * Flattens a metadata value to printable ASCII.
+ *
+ * `aws4fetch` signs the JavaScript string, but workerd does not reject non-ASCII
+ * header values: it silently re-encodes them as UTF-8 ("as a quirk to support
+ * Unicode"). The bytes OCI receives then differ from the bytes that were
+ * signed, and the PUT is refused with `403 SignatureDoesNotMatch`. Topics come
+ * from the model and routinely contain em dashes, curly quotes, rupee signs or
+ * non-Latin scripts, so metadata must be flattened here rather than trusted.
+ */
+export function asciiHeaderValue(value: string): string {
+	return value
+		.replace(/[^\x20-\x7E]/g, "")
+		.replace(/\s+/g, " ")
+		.trim()
+		.slice(0, 512);
 }
 
 async function sha256Hex(body: Uint8Array): Promise<string> {

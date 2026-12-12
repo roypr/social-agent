@@ -13,7 +13,7 @@ import { loadSmtpConfig, type AppConfig, type Env, type SmtpConfig } from "./con
 import { findRepetitiveTopics, PLATFORMS, type ContentItem, type ContentPackage } from "./content";
 import { renderEmail, platformLabel, type EmailItem, type EmailPlatformPost } from "./email/template";
 import type { ObjectStore } from "./lib/objects";
-import { completeText, generateImage, getTextModel } from "./lib/models";
+import { completeText, generateImage, getTextModel, type GeneratedImage } from "./lib/models";
 import { signMediaUrl } from "./lib/signing";
 import { sendSmtpEmail, type SendResult } from "./lib/smtp";
 import type { Repository, RunStats } from "./storage";
@@ -59,8 +59,6 @@ export interface PipelineDeps {
 	log?: (event: string, data?: unknown) => void;
 	/** Disable the extra review model call (used by fast integration tests). */
 	skipReview?: boolean;
-	/** Longest the generated image may take before the run continues without it. */
-	imageTimeoutMs?: number;
 }
 
 export interface PipelineOutcome {
@@ -216,6 +214,7 @@ function toEmailItem(item: ContentItem, imageUrl: string | undefined): EmailItem
 		posts,
 		imageUrl,
 		altText: item.alt_text,
+		imagePrompt: item.image_prompt,
 	};
 }
 
@@ -311,9 +310,21 @@ export async function runContentPipeline(deps: PipelineDeps, input: { runId: str
 	const store = deps.store;
 	if (!store) notes.push("Media storage is not configured; images were skipped.");
 	for (const [index, item] of (store ? items.entries() : [])) {
+		// Generation and storage fail for unrelated reasons (a provider 403 vs a
+		// rejected upload), so they are reported and logged separately: one note
+		// covering both hid a storage 403 behind an image-generation failure.
+		let image: GeneratedImage;
 		try {
-			const image = await generateImage(deps.models, imageModels, item.image_prompt);
-			const key = `generated/${input.runId}/${index + 1}-${slugify(item.topic)}.${extensionFor(image.mimeType)}`;
+			image = await generateImage(deps.models, imageModels, item.image_prompt, { timeoutMs: deps.config.imageTimeoutMs });
+		} catch (error) {
+			const message = error instanceof Error ? error.message : String(error);
+			notes.push(`Image generation failed for "${item.topic}": ${truncateNote(message)}`);
+			deps.repo.log(input.runId, "warn", "image_failed", { stage: "generate", topic: item.topic, error: message });
+			continue;
+		}
+
+		const key = `generated/${input.runId}/${index + 1}-${slugify(item.topic)}.${extensionFor(image.mimeType)}`;
+		try {
 			const bytes = base64ToBytes(image.data);
 			await store!.put(key, bytes, {
 				contentType: image.mimeType,
@@ -327,8 +338,15 @@ export async function runContentPipeline(deps: PipelineDeps, input: { runId: str
 			images++;
 		} catch (error) {
 			const message = error instanceof Error ? error.message : String(error);
-			notes.push(`Image failed for "${item.topic}": ${truncateNote(message)}`);
-			deps.repo.log(input.runId, "warn", "image_failed", { topic: item.topic, error: message });
+			notes.push(`Image upload failed for "${item.topic}": ${truncateNote(message)}`);
+			deps.repo.log(input.runId, "warn", "image_upload_failed", {
+				stage: "store",
+				store: store!.label,
+				topic: item.topic,
+				key,
+				model: image.model,
+				error: message,
+			});
 		}
 	}
 

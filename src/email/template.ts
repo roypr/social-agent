@@ -20,6 +20,8 @@ export interface EmailItem {
 	posts: EmailPlatformPost[];
 	imageUrl?: string;
 	altText?: string;
+	/** Prompt used for generation, so a missing or wrong image can be recreated by hand. */
+	imagePrompt?: string;
 }
 
 export interface EmailPayload {
@@ -91,7 +93,14 @@ function renderItemHtml(item: EmailItem, index: number): string {
 				<img src="${escapeHtml(item.imageUrl)}" alt="${escapeHtml(item.altText ?? "")}" style="width:100%;max-width:600px;border-radius:8px;display:block" />
 				<div style="font:12px/1.5 -apple-system,Segoe UI,Roboto,sans-serif;color:#64748b;margin-top:6px">${escapeHtml(item.altText ?? "")} · <a href="${escapeHtml(item.imageUrl)}" style="color:#64748b">download</a></div>
 			</div>`
-		: `<div style="margin:0 0 14px 0;padding:14px;border:1px dashed #cbd5e1;border-radius:8px;font:13px/1.5 -apple-system,Segoe UI,Roboto,sans-serif;color:#64748b">No image for this idea — see the notes below.</div>`;
+		: `<div style="margin:0 0 14px 0;padding:14px;border:1px dashed #cbd5e1;border-radius:8px;font:13px/1.5 -apple-system,Segoe UI,Roboto,sans-serif;color:#64748b">No image for this idea — the prompt below recreates it, or see the notes.</div>`;
+
+	const prompt = item.imagePrompt
+		? `<div style="margin:0 0 14px 0">
+				<div style="font:600 12px/1.4 -apple-system,Segoe UI,Roboto,sans-serif;color:#475569;text-transform:uppercase;letter-spacing:.06em;margin-bottom:4px">Image prompt</div>
+				<div style="font:13px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace;color:#334155;background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:10px 12px;white-space:pre-wrap">${escapeHtml(item.imagePrompt)}</div>
+			</div>`
+		: "";
 
 	return `
 	<section style="margin:0 0 28px 0;padding:20px;border:1px solid #e2e8f0;border-radius:10px">
@@ -99,6 +108,7 @@ function renderItemHtml(item: EmailItem, index: number): string {
 		<h2 style="margin:0 0 8px 0;font:700 20px/1.35 -apple-system,Segoe UI,Roboto,sans-serif;color:#0f172a">${escapeHtml(item.topic)}</h2>
 		<p style="margin:0 0 16px 0;font:14px/1.6 -apple-system,Segoe UI,Roboto,sans-serif;color:#475569">${escapeHtml(item.reason)}</p>
 		${image}
+		${prompt}
 		${posts}
 		<div style="font:600 12px/1.4 -apple-system,Segoe UI,Roboto,sans-serif;color:#475569;text-transform:uppercase;letter-spacing:.06em;margin:14px 0 6px 0">Sources</div>
 		<ul style="margin:0;padding-left:18px;font:13px/1.6 -apple-system,Segoe UI,Roboto,sans-serif;color:#334155">${sources}</ul>
@@ -144,6 +154,7 @@ export function renderEmailText(payload: EmailPayload): string {
 	payload.items.forEach((item, index) => {
 		lines.push(`${index + 1}. ${item.topic}`, `   Why: ${item.reason}`);
 		if (item.imageUrl) lines.push(`   Image: ${item.imageUrl}`);
+		if (item.imagePrompt) lines.push(`   Image prompt: ${item.imagePrompt}`);
 		for (const post of item.posts) {
 			lines.push("", `   [${post.label}]`, `   ${post.caption}`);
 			if (post.hashtags.length) lines.push(`   ${formatHashtags(post.hashtags)}`);

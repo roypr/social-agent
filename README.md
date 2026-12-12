@@ -222,8 +222,9 @@ What the suites cover, mapped to the plan's testing guide:
 - **Source allow-listing.** The model may only cite URLs that `search_trends` returned, so a
   hallucinated link is rejected at submission time. `fetch_source` refuses private addresses.
 - **Cost controls.** Completion budgets are clamped (`MAX_OUTPUT_TOKENS`), turn count is capped,
-  image models fall back on region/availability errors, and every run records tokens, cost, tool
-  calls and duration.
+  each image gets a wall-clock budget (`IMAGE_TIMEOUT_MS`, 45 s by default) so a slow render cannot
+  swallow the run, image models fall back on region/availability errors, uploads retry transient
+  5xx/429 responses, and every run records tokens, cost, tool calls and duration.
 - **Bearer-token gate on the operational routes.** One shared secret (`ADMIN_TOKEN`) instead of
   accounts or sessions: `/run`, `/brand` and `/status` require `Authorization: Bearer <token>`,
   compared in constant time over SHA-256 digests. An unset or too-short token fails closed (500),

@@ -17,6 +17,7 @@ const payload: EmailPayload = {
 			],
 			imageUrl: "https://agent.example.workers.dev/media/generated/1.png?exp=1&sig=abc",
 			altText: "A store counter with a billing tablet",
+			imagePrompt: "A flat illustration of a store counter <b>at rush hour</b> & warm light",
 		},
 	],
 };
@@ -61,6 +62,19 @@ describe("email rendering", () => {
 		const { html } = renderEmail(withoutImage);
 		expect(html).toContain("No image for this idea");
 		expect(html).not.toContain("<img");
+	});
+
+	it("carries the image prompt so a missing image can be recreated by hand", () => {
+		const { html, text } = renderEmail(payload);
+		expect(html).toContain("Image prompt");
+		expect(html).toContain("A flat illustration of a store counter &lt;b&gt;at rush hour&lt;/b&gt; &amp; warm light");
+		expect(html).not.toContain("<b>at rush hour</b>");
+		expect(text).toContain("Image prompt: A flat illustration of a store counter <b>at rush hour</b> & warm light");
+
+		// The prompt is the fallback for a failed image, so it must survive one.
+		const failed = renderEmail({ ...payload, items: [{ ...payload.items[0], imageUrl: undefined }] });
+		expect(failed.html).toContain("Image prompt");
+		expect(failed.text).toContain("Image prompt:");
 	});
 
 	it("exposes small helpers", () => {

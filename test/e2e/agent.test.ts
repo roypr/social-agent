@@ -30,7 +30,7 @@ describe.skipIf(!ENABLED)("end-to-end content run", () => {
 			// The email was accepted by the SMTP server.
 			expect(status.logs.some((log) => log.event === "email_sent")).toBe(true);
 			// A failed image must be reported, not swallowed.
-			if (outcome.images === 0) expect(outcome.notes.join(" ")).toMatch(/Image failed/);
+			if (outcome.images === 0) expect(outcome.notes.join(" ")).toMatch(/Image (generation|upload) failed/);
 		},
 		300_000,
 	);

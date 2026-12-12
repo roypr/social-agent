@@ -123,6 +123,44 @@ describe("s3Store", () => {
 		await expect(store.delete("generated/gone.png")).rejects.toThrow(/HTTP 403/);
 	});
 
+	it("flattens non-ASCII metadata to ASCII so the SigV4 signature survives", async () => {
+		// workerd sends non-ASCII header values as UTF-8 even though aws4fetch signed
+		// the JS string, so OCI answers 403 SignatureDoesNotMatch. A model-written
+		// topic with typographic punctuation must not reach the wire verbatim.
+		const requests = stubFetch(() => new Response(null, { status: 200 }));
+		const store = s3Store(config);
+
+		await store.put("generated/run_1/a.webp", new Uint8Array([1]), {
+			contentType: "image/webp",
+			metadata: {
+				topic: "Retail automation \u2014 \u201cAI\u201d at \u20b999 \u0930\u0947\u091f\u0932",
+				model: "recraft/recraft-v4.1-flash",
+			},
+		});
+
+		const [put] = requests;
+		for (const [name, value] of put.headers) {
+			expect(name, `${name}: ${value}`).toMatch(/^[\x20-\x7E]*$/);
+		}
+		expect(put.headers.get("x-amz-meta-topic")).toBe("Retail automation AI at 99");
+		expect(put.headers.get("x-amz-meta-model")).toBe("recraft/recraft-v4.1-flash");
+	});
+
+	it("retries a transient upload failure but never a signature rejection", async () => {
+		let attempt = 0;
+		const retried = stubFetch(() => (++attempt === 1 ? new Response("", { status: 500 }) : new Response(null, { status: 200 })));
+		await expect(s3Store(config).put("generated/a.png", new Uint8Array([1]), { contentType: "image/png" })).resolves.toBeUndefined();
+		expect(retried).toHaveLength(2);
+
+		// A 403 is deterministic: retrying cannot fix a signature or a policy, so it
+		// must surface on the first attempt rather than delay the run.
+		const rejected = stubFetch(() => new Response("<Error><Code>SignatureDoesNotMatch</Code></Error>", { status: 403 }));
+		await expect(s3Store(config).put("generated/b.png", new Uint8Array([1]), { contentType: "image/png" })).rejects.toThrow(
+			/HTTP 403/,
+		);
+		expect(rejected).toHaveLength(1);
+	});
+
 	it("keeps the bucket name out of the label", () => {
 		expect(s3Store(config).label).toBe("s3:media-bucket");
 	});

@@ -49,6 +49,8 @@ export interface Env {
 	IMAGE_MODEL?: string;
 	IMAGE_MODEL_FALLBACKS?: string;
 	MAX_OUTPUT_TOKENS?: string;
+	/** Wall-clock budget for one image, covering the provider fallback chain. */
+	IMAGE_TIMEOUT_MS?: string;
 	MAX_TURNS?: string;
 	HISTORY_DAYS?: string;
 	MAX_PACKAGE_ITEMS?: string;
@@ -64,6 +66,8 @@ export interface AppConfig {
 	imageModels: string[];
 	/** Upper bound on completion tokens per model request (protects the account balance). */
 	maxOutputTokens: number;
+	/** Longest one image may take, across the whole fallback chain, before the run continues without it. */
+	imageTimeoutMs: number;
 	/** Tool rounds one agent run may take. */
 	maxTurns: number;
 	historyDays: number;
@@ -79,6 +83,7 @@ const DEFAULTS = {
 	imageModel: "meta/muse-image",
 	imageFallbacks: ["recraft/recraft-v4.1-flash", "black-forest-labs/flux-3-image-klein"],
 	maxOutputTokens: 8192,
+	imageTimeoutMs: 45_000,
 	maxTurns: 12,
 	historyDays: 14,
 	maxPackageItems: 3,
@@ -108,6 +113,7 @@ export function loadConfig(env: Partial<Env>): AppConfig {
 		reviewModel: env.REVIEW_MODEL?.trim() || DEFAULTS.textModel || DEFAULTS.reviewModel,
 		imageModels: [...new Set(imageModels)],
 		maxOutputTokens: positiveInt(env.MAX_OUTPUT_TOKENS, DEFAULTS.maxOutputTokens),
+		imageTimeoutMs: positiveInt(env.IMAGE_TIMEOUT_MS, DEFAULTS.imageTimeoutMs),
 		maxTurns: positiveInt(env.MAX_TURNS, DEFAULTS.maxTurns),
 		historyDays: positiveInt(env.HISTORY_DAYS, DEFAULTS.historyDays),
 		maxPackageItems: positiveInt(env.MAX_PACKAGE_ITEMS, DEFAULTS.maxPackageItems),

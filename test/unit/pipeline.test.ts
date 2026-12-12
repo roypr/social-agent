@@ -157,6 +157,41 @@ describe("model gateway", () => {
 		} as never;
 		await expect(generateImage(stub, ["a", "b"], "prompt")).rejects.toThrow(/not in the OpenRouter image catalog/);
 	});
+
+	it("gives up after the configured timeout instead of stalling the run", async () => {
+		const calls: string[] = [];
+		const stub = {
+			getModelOfType: (_type: string, _provider: string, id: string) => ({ id }),
+			generateImages: (model: { id: string }, _context: unknown, options?: { signal?: AbortSignal }) => {
+				calls.push(model.id);
+				return new Promise((resolve) => {
+					const finish = () => resolve({ stopReason: "aborted", output: [] });
+					if (options?.signal?.aborted) finish();
+					else options?.signal?.addEventListener("abort", finish, { once: true });
+				});
+			},
+		} as never;
+
+		await expect(generateImage(stub, ["slow-model", "fallback-model"], "a prompt", { timeoutMs: 25 })).rejects.toThrow(
+			/timed out after 25ms/,
+		);
+		// One deadline covers the whole chain: the fallback gets no fresh budget.
+		expect(calls).toEqual(["slow-model"]);
+	});
+
+	it("arms no deadline when no timeout is configured", async () => {
+		const seen: unknown[] = [];
+		const stub = {
+			getModelOfType: () => ({ id: "m" }),
+			generateImages: async (_model: unknown, _context: unknown, options?: unknown) => {
+				seen.push(options);
+				return { stopReason: "stop", output: [{ type: "image", data: btoa("img"), mimeType: "image/png" }] };
+			},
+		} as never;
+
+		await generateImage(stub, ["m"], "prompt");
+		expect(seen).toEqual([undefined]);
+	});
 });
 
 describe("transcript summary", () => {
