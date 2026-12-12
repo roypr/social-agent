@@ -40,6 +40,14 @@ const STOP_WORDS = new Set([
 	"in","of","to","a","an","as","at","by","is","or","if","we","us","i","be","do","does","did","so","no","yes",
 ]);
 
+/**
+ * Drops HTML comments. `brand.md` ships as a documented template, so the
+ * guidance in it must never end up in a prompt or a keyword list.
+ */
+export function stripComments(markdown: string): string {
+	return markdown.replace(/<!--[\s\S]*?-->/g, "");
+}
+
 /** Splits a Markdown section body into trimmed list items or paragraphs. */
 function sectionLines(body: string): string[] {
 	return body
@@ -49,6 +57,7 @@ function sectionLines(body: string): string[] {
 }
 
 export function parseBrandProfile(markdown: string): BrandProfile {
+	const cleaned = stripComments(markdown);
 	const sections: Record<string, string> = {};
 	let current = "preamble";
 	const buffer: string[] = [];
@@ -58,7 +67,7 @@ export function parseBrandProfile(markdown: string): BrandProfile {
 		buffer.length = 0;
 	};
 
-	for (const line of markdown.split("\n")) {
+	for (const line of cleaned.split("\n")) {
 		const heading = /^##\s+(.+?)\s*$/.exec(line);
 		if (heading) {
 			flush();
@@ -80,7 +89,7 @@ export function parseBrandProfile(markdown: string): BrandProfile {
 	};
 
 	const profile: BrandProfile = {
-		markdown: markdown.trim(),
+		markdown: cleaned.trim(),
 		description: pick("description"),
 		audience: pick("audience"),
 		tone: pick("tone"),

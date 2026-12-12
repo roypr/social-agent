@@ -3,10 +3,10 @@ import { describe, expect, it } from "vitest";
 import { collectTrends, selectTrends } from "../../src/tools/trends";
 import { fetchSource } from "../../src/tools/source";
 import { parseBrandProfile } from "../../src/brand";
-import brandMarkdown from "brand.md";
+import { SAMPLE_BRAND } from "../fixtures/brand";
 
 const ENABLED = (env as unknown as Record<string, string>).RUN_E2E === "1";
-const brand = parseBrandProfile(brandMarkdown);
+const brand = parseBrandProfile(SAMPLE_BRAND);
 
 describe.skipIf(!ENABLED)("live research sources", () => {
 	it("collects real feed entries with URLs and dates", async () => {

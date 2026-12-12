@@ -8,3 +8,5 @@ keys.txt
 coverage/
 *.log
 .deploy-secrets.json
+brand.private.md
+docs/deployment-notes.md

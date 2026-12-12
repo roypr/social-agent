@@ -5,7 +5,7 @@ import { parseBrandProfile } from "../../src/brand";
 import { base64ToBytes, extractJsonObject, formatLocalTimestamp, reviewPackage, runContentPipeline, slugify } from "../../src/pipeline";
 import { summariseTranscript } from "../../src/lib/transcript";
 import { createModelGateway, generateImage, getTextModel, modelRef, piModel } from "../../src/lib/models";
-import brandMarkdown from "brand.md";
+import { SAMPLE_BRAND } from "../fixtures/brand";
 
 describe("schedules", () => {
 	it("expresses 09:00 and 17:00 IST as UTC cron", () => {
@@ -27,7 +27,7 @@ describe("schedules", () => {
 });
 
 describe("prompts", () => {
-	const brand = parseBrandProfile(brandMarkdown);
+	const brand = parseBrandProfile(SAMPLE_BRAND);
 
 	it("formats times in IST", () => {
 		expect(formatInTimezone(new Date("2026-12-08T03:30:00Z"))).toBe("8 Dec 2026, 09:00");
@@ -42,7 +42,7 @@ describe("prompts", () => {
 			maxItems: 3,
 		});
 		expect(instructions).toContain("morning content package");
-		expect(instructions).toContain("Siphon Technologies");
+		expect(instructions).toContain("Northwind Retail Tools");
 		expect(instructions).toContain("AI billing at the store counter");
 		expect(instructions).toContain("linkedin, instagram, facebook");
 		expect(instructions).toContain("Produce 2-3 content items");
@@ -95,7 +95,7 @@ describe("quality review", () => {
 	it("returns drops and notes for a model response", async () => {
 		const review = await reviewPackage(models, "review-model", {
 			package: { items: [{ topic: "A" }, { topic: "B" }] } as never,
-			brand: parseBrandProfile(brandMarkdown),
+			brand: parseBrandProfile(SAMPLE_BRAND),
 			recentTopics: [],
 		});
 		expect(review.drop).toEqual([{ index: 1, reason: "unsupported statistic" }]);
@@ -106,7 +106,7 @@ describe("quality review", () => {
 		const failing = { complete: async () => { throw new Error("502"); }, getModel: () => ({}) } as never;
 		const review = await reviewPackage(failing, "review-model", {
 			package: { items: [] } as never,
-			brand: parseBrandProfile(brandMarkdown),
+			brand: parseBrandProfile(SAMPLE_BRAND),
 			recentTopics: [],
 		});
 		expect(review.drop).toEqual([]);
@@ -115,7 +115,7 @@ describe("quality review", () => {
 
 	it("ignores out-of-range drop indexes", async () => {
 		const outOfRange = { complete: async () => ({ content: [{ type: "text", text: '{"drop":[{"index":9,"reason":"x"}]}' }], stopReason: "stop" }), getModel: () => ({}) } as never;
-		const review = await reviewPackage(outOfRange, "m", { package: { items: [{ topic: "A" }] } as never, brand: parseBrandProfile(brandMarkdown), recentTopics: [] });
+		const review = await reviewPackage(outOfRange, "m", { package: { items: [{ topic: "A" }] } as never, brand: parseBrandProfile(SAMPLE_BRAND), recentTopics: [] });
 		expect(review.drop).toEqual([]);
 	});
 });

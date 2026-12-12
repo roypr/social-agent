@@ -63,6 +63,15 @@ describe("parseBrandProfile", () => {
 		expect(profile.topics).toEqual([]);
 		expect(parseBrandProfile("").keywords).toEqual([]);
 	});
+
+	it("drops template comments so guidance stays out of prompts", () => {
+		const profile = parseBrandProfile(
+			"# Brand profile\n\n## Brand description\n<!-- What the company does. -->\nWe fix retail billing data.\n\n## Topics we cover\n<!-- one per line -->\n- Inventory accuracy",
+		);
+		expect(profile.description).toBe("We fix retail billing data.");
+		expect(profile.topics).toEqual(["Inventory accuracy"]);
+		expect(profile.markdown).not.toContain("What the company does");
+	});
 });
 
 describe("extractKeywords", () => {

@@ -1,21 +1,37 @@
 # Scheduled AI social media content agent
 
-A persistent AI agent on Cloudflare Workers that researches current industry news twice a day,
-writes platform-specific social posts, generates images and emails the finished package for
-manual review. It never publishes to social media.
+A persistent AI agent on [Cloudflare Workers](https://workers.cloudflare.com/) that researches current
+industry news twice a day, writes platform-specific social posts, generates a matching illustration and
+emails the finished package for manual review. It never publishes to social media.
 
-Built against [PLAN.md](./PLAN.md); the task breakdown with status is in [TASKS.md](./TASKS.md).
+You give it a brand profile in Markdown and a list of news feeds; it returns drafts you can edit and
+post yourself. Every factual claim in a package has to be traceable to a fetched source, and repeated
+angles are filtered out against the last two weeks of history.
 
-- **Live deployment:** <https://social-agent.siphon-social-agent.workers.dev>
-- **Runs:** 09:00 and 17:00 IST (`30 3 * * *` and `30 11 * * *` UTC cron)
+- **Two runs a day:** 09:00 and 17:00 IST (`30 3 * * *` and `30 11 * * *` UTC cron)
 - **Runtime:** Workers + Durable Object (`SocialAgent`, SQLite storage), Agents SDK `Lifecycle`,
   `PiHarness` + Pi Durable (agent loop: tools, retries, crash recovery), `Scheduler` (cron)
-- **Models:** OpenRouter through Pi AI (`z-ai/glm-5.3-flash` for text and review; images via
-  `meta/muse-image` with `recraft/recraft-v4.1-flash` and `black-forest-labs/flux-3-image-klein` as
-  fallbacks)
-- **Media:** OCI Object Storage through its S3 Compatibility API (`wrangler.s3.jsonc`,
-  `MEDIA_DRIVER=s3`), bucket `social-agent-media` in `ap-mumbai-1`
+- **Models:** OpenRouter through Pi AI (text plus a cheap review pass; images from a primary model with
+  two fallbacks)
+- **Media:** private R2 bucket or any S3-compatible bucket, served through signed expiring links
 - **Delivery:** SMTP over Cloudflare TCP sockets (`worker-mailer`), STARTTLS on 587
+
+The wider design is written up in [PLAN.md](./PLAN.md); extra notes live in [`docs/`](./docs).
+
+## What it does
+
+- **Researches** Google Trends (India) and the configured RSS/Atom feeds, filtered by freshness, brand
+  relevance and the brand's avoided subjects.
+- **Writes** 2–3 ideas per run, each with one angle and separate copy for every platform in the brand
+  profile, instead of one post trimmed three ways.
+- **Reviews** its own package with a cheap model call that drops unsupported or repetitive items.
+- **Illustrates** the strongest item with an image model; the image is stored privately and linked
+  from the email behind an HMAC signature that expires.
+- **Delivers** an HTML and plain-text email with the posts, sources and images for manual review.
+- **Remembers** what it published (SQLite in the Durable Object) and refuses to repeat an angle inside
+  `HISTORY_DAYS`.
+- **Runs once per slot.** `runs.slot_key` is unique, so a duplicated cron event or a retried run can
+  never produce the same package twice.
 
 ## How a run works
 
@@ -34,31 +50,52 @@ Scheduler (09:00 / 17:00 IST)
        └─ history, media metadata, run stats and structured logs
 ```
 
-Any failure after the content is written keeps the completed work: a failed email fails the run
-(and is retried by the scheduler), a failed image becomes a reviewer note.
+Any failure after the content is written keeps the completed work: a failed email fails the run (and is
+retried by the scheduler), a failed image becomes a reviewer note.
 
-## Repository layout
+## Configure your brand
 
-| Path | Purpose |
+`brand.md` is the only place the agent learns who it writes for. It ships as an empty template: a fixed
+set of nine `##` headings, each with an HTML comment describing exactly what to write there.
+
+To make it yours:
+
+1. Fill in all nine sections. Delete each comment as you go — comments are stripped before the profile
+   reaches the model, but an empty section still means the agent knows nothing about that part.
+2. Keep the heading names and order. The parser matches on the heading text, so a renamed heading is
+   silently ignored.
+3. Write list sections (`Topics we cover`, `Topics to avoid`, `Social platforms`) as bullet lists, one
+   entry per line; every other section is read as prose.
+
+| Section | What belongs there |
 |---|---|
-| `src/agent.ts` | Durable Object: Lifecycle, Pi harness, Scheduler, run execution, RPC surface |
-| `src/index.ts` | Worker entry: `/health`, `/status`, `/run`, `/brand`, `/media/:key` |
-| `src/pipeline.ts` | Deterministic delivery: repeat guard, review, images, object storage, email, history |
-| `src/tools/*` | Tool implementations and their Pi registrations |
-| `src/lib/*` | RSS/Atom parser, HTML extraction, HTTP retries, SMTP, signing, models, transcript accounting |
-| `src/lib/objects/*` | `ObjectStore` contract with R2 and S3-compatible adapters, resolved by `createObjectStore` |
-| `src/content.ts` | Zod contract for a content package + repetition detection |
-| `src/storage.ts` | SQLite repository (brand, runs, content, media, logs) |
-| `brand.md` | Brand profile (bundled as a text module and seeded into SQLite) |
-| `test/unit` | Pure logic: parsing, filtering, validation, templating, signing, SMTP retries, object-store drivers |
-| `test/integration` | Real Durable Object SQLite, R2 (Miniflare), tools, pipeline, HTTP routes |
-| `test/e2e` | Live OpenRouter, SMTP, RSS and a complete agent run (`RUN_E2E=1`) |
+| Brand description | What the organisation does, who it serves, what makes it different. The first sentence introduces the brand to the model. |
+| Target audience | The people posts are written for: role, company size, industry, technical level, what worries them. |
+| Overall tone | How the brand sounds, plus the words and moves to avoid. |
+| Topics we cover | Bullets. What to look for in the news. These lines also become the keyword list used to score trend relevance. |
+| Topics to avoid | Bullets. Subjects that must never appear; matched as phrases against headlines. |
+| Content preferences | How many ideas per package, angles to rotate, opening lines, image style, per-platform length and hashtag rules. |
+| Social platforms | Bullets. Only these platforms are written. |
+| Language | Language, spelling variant, currency and units. |
+| Additional instructions | Sourcing rules, compliance constraints, anything that does not fit above. |
+
+`brand.md` is bundled into the worker and seeded into SQLite on the first run. Editing the file after
+that does not overwrite an existing profile — use `PUT /brand` (or wipe the Durable Object) to update a
+running agent.
+
+## Requirements
+
+- Node.js 20+ and a Cloudflare account with Workers and Durable Objects available
+- An [OpenRouter](https://openrouter.ai/) API key for the text and image models
+- An SMTP submission account (port 587 with STARTTLS expected)
+- Optionally a bucket for images: the native R2 binding, or any S3-compatible endpoint
 
 ## Setup
 
 ```sh
 npm install
 cp .dev.vars.example .dev.vars      # then fill in the secrets
+npm run dev
 ```
 
 `.dev.vars` needs:
@@ -73,38 +110,34 @@ cp .dev.vars.example .dev.vars      # then fill in the secrets
 | `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | Only with `MEDIA_DRIVER=s3` (the S3 variant); never in `vars` |
 | `S3_SESSION_TOKEN` | Only for AWS temporary credentials |
 
-`wrangler.jsonc` sets the rest as `vars` (models, turn budget, feeds, base URL). Model ids are
-configuration, not code.
+## Configuration
 
-### Deploy
+`wrangler.jsonc` (or one of the variants below) sets the rest as `vars`. Model ids are configuration,
+not code.
 
-Production is the **S3 variant** (`wrangler.s3.jsonc`) against OCI Object Storage:
-
-```sh
-npx wrangler secret put OPENROUTER_API_KEY -c wrangler.s3.jsonc   # repeat for each secret above
-npx wrangler secret put S3_ACCESS_KEY_ID -c wrangler.s3.jsonc
-npx wrangler secret put S3_SECRET_ACCESS_KEY -c wrangler.s3.jsonc
-npx wrangler deploy -c wrangler.s3.jsonc
-```
-
-`wrangler.jsonc` is the R2 variant (`npx wrangler deploy`), and `wrangler.demo.jsonc` the same worker
-**without media storage at all** (`MEDIA_DRIVER=none`, images are skipped and reported in the email,
-`/media` returns 503) — for accounts where R2 has not been enabled:
-`npx wrangler deploy -c wrangler.demo.jsonc`. All three deploy the same worker name, so they replace
-each other; the Durable Object keeps its SQLite history across the switch.
-
-Until `ADMIN_TOKEN` is set in production, `/run`, `/brand` and `/status` answer 500: the
-auth gate fails closed instead of staying open.
-
-After the first deploy set `PUBLIC_BASE_URL` in the config to the worker URL so media links in the
-email are absolute, and deploy again.
+| Var | Default | Effect |
+|---|---|---|
+| `AGENT_NAME` | `social-agent` | Durable Object instance name; also the `name` reported by `/` |
+| `TEXT_MODEL` | `z-ai/glm-5.3-flash` | Model that researches and writes the package |
+| `REVIEW_MODEL` | value of `TEXT_MODEL` | Model for the quality-review pass |
+| `IMAGE_MODEL` | `meta/muse-image` | Primary image model |
+| `IMAGE_MODEL_FALLBACKS` | two ids, comma-separated | Tried in order when the primary is unavailable |
+| `MAX_OUTPUT_TOKENS` | `8192` | Per-request completion budget |
+| `IMAGE_TIMEOUT_MS` | `45000` | Wall-clock budget for one image across the fallback chain |
+| `MAX_TURNS` | `12` | Tool rounds one run may take |
+| `HISTORY_DAYS` | `14` | How far back repetition is checked |
+| `MAX_PACKAGE_ITEMS` | `3` | Upper bound on ideas per package |
+| `INDUSTRY_FEEDS` | two tech/retail feeds | Comma-separated RSS/Atom feeds searched every run |
+| `PUBLIC_BASE_URL` | unset | Absolute base for media links; set it to the worker URL |
+| `MEDIA_DRIVER` | unset (auto) | `r2`, `s3`, `none` |
+| `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_FORCE_PATH_STYLE` | — | Required when `MEDIA_DRIVER=s3` |
 
 ## Media storage
 
 Generated images go to a private bucket; downloads are proxied through the signed
 `GET /media/:key?exp=&sig=` route, so the bucket never has to be public and no provider-specific
-presigned URL ever reaches an inbox. Which provider backs the route is resolved by
-`createObjectStore` (`src/lib/objects/factory.ts`):
+presigned URL ever reaches an inbox. Which provider backs the route is resolved by `createObjectStore`
+(`src/lib/objects/factory.ts`):
 
 | `MEDIA_DRIVER` | Effect |
 |---|---|
@@ -126,20 +159,29 @@ Provider recipes:
 | MinIO / Backblaze B2 | own endpoint | own region | `true` |
 
 Object keys (`generated/<runId>/…`) are identical across drivers, so switching providers is a copy
-(`rclone sync r2:social-agent-media oci:social-agent-media`) — links already sitting in inboxes keep
-resolving. Secrets go through `wrangler secret put`, never `vars`; the bucket name plus driver is the
-only thing that appears in notes and logs.
+between buckets and links already sitting in inboxes keep resolving. Secrets go through
+`wrangler secret put`, never `vars`.
 
-Deploying the S3 variant (`wrangler.s3.jsonc` already carries the production OCI endpoint, region and
-bucket; only the credentials are secrets):
+## Deploy
+
+Three configs ship with the project and all deploy the same worker name, so they replace each other
+while the Durable Object keeps its SQLite history:
+
+| Config | Storage | Use it when |
+|---|---|---|
+| `wrangler.jsonc` | R2 binding (`MEDIA`) | R2 is enabled on the account (default) |
+| `wrangler.s3.jsonc` | S3-compatible bucket | R2 is unavailable, or images should live elsewhere; fill in `S3_*` for your provider |
+| `wrangler.demo.jsonc` | none (`MEDIA_DRIVER=none`) | Trying the agent without any media storage |
 
 ```sh
-npx wrangler secret put S3_ACCESS_KEY_ID -c wrangler.s3.jsonc
-npx wrangler secret put S3_SECRET_ACCESS_KEY -c wrangler.s3.jsonc
-npx wrangler deploy -c wrangler.s3.jsonc
+npx wrangler secret put OPENROUTER_API_KEY      # repeat for every secret in the table above
+npx wrangler secret put SMTP_HOST
+npx wrangler deploy                             # add -c wrangler.s3.jsonc for the S3 variant
 ```
 
-Verify live with `RUN_E2E=1 WRANGLER_CONFIG=wrangler.s3.jsonc npm run test:e2e -- storage`.
+Set `PUBLIC_BASE_URL` in the config before the first deploy so media links in the email are absolute,
+and create the R2 bucket (`social-agent-media` by default) or the S3 bucket first. `/run`, `/brand` and
+`/status` stay disabled until `ADMIN_TOKEN` is set: the auth gate fails closed instead of staying open.
 
 ### Local development
 
@@ -154,6 +196,24 @@ curl -X POST localhost:8787/run \
 
 The Durable Object starts on first request and registers both schedules.
 
+## Repository layout
+
+| Path | Purpose |
+|---|---|
+| `src/agent.ts` | Durable Object: Lifecycle, Pi harness, Scheduler, run execution, RPC surface |
+| `src/index.ts` | Worker entry: `/health`, `/status`, `/run`, `/brand`, `/media/:key` |
+| `src/pipeline.ts` | Deterministic delivery: repeat guard, review, images, object storage, email, history |
+| `src/tools/*` | Tool implementations and their Pi registrations |
+| `src/lib/*` | RSS/Atom parser, HTML extraction, HTTP retries, SMTP, signing, models, transcript accounting |
+| `src/lib/objects/*` | `ObjectStore` contract with R2 and S3-compatible adapters, resolved by `createObjectStore` |
+| `src/brand.ts` | Brand profile parser (the Markdown stays the source of truth) |
+| `src/content.ts` | Zod contract for a content package + repetition detection |
+| `src/storage.ts` | SQLite repository (brand, runs, content, media, logs) |
+| `brand.md` | Brand profile template, bundled as a text module and seeded into SQLite |
+| `test/unit` | Pure logic: parsing, filtering, validation, templating, signing, SMTP retries, object-store drivers |
+| `test/integration` | Real Durable Object SQLite, R2 (Miniflare), tools, pipeline, HTTP routes |
+| `test/e2e` | Live OpenRouter, SMTP, RSS and a complete agent run (`RUN_E2E=1`) |
+
 ## HTTP surface
 
 | Route | Purpose | Auth |
@@ -164,33 +224,28 @@ The Durable Object starts on first request and registers both schedules.
 | `PUT /brand` | Replace the brand profile with the Markdown body | Admin token |
 | `GET /media/:key?exp=&sig=` | Signed, expiring download from the private media bucket | Signed link |
 
-Protected routes expect `Authorization: Bearer <ADMIN_TOKEN>` and answer 401 without it.
-The gate fails closed: an unset or too-short `ADMIN_TOKEN` disables them (500) instead of leaving
-them open. `/` and `/health` stay public, and `/media` keeps its own expiring signatures so email
-recipients never need the token.
+Protected routes expect `Authorization: Bearer <ADMIN_TOKEN>` and answer 401 without it. The gate fails
+closed: an unset or too-short `ADMIN_TOKEN` disables them (500) instead of leaving them open. `/` and
+`/health` stay public, and `/media` keeps its own expiring signatures so email recipients never need the
+token.
 
 ## Testing
 
 ```sh
-npm test              # 147 unit + integration tests, offline and deterministic
+npm test              # unit + integration, offline and deterministic
 npm run test:unit
 npm run test:integration
-npm run test:all       # also runs the live suite (spends a few cents and sends a real email)
-npm run test:e2e       # live only: OpenRouter text/image, SMTP, RSS, full agent run
+npm run test:all      # also runs the live suite (spends a few cents and sends a real email)
+npm run test:e2e      # live only: OpenRouter text/image, SMTP, RSS, full agent run
 npm run typecheck
 ```
 
-Unit and integration tests run inside the Workers runtime (`@cloudflare/vitest-plugin`) so they
-exercise the real Durable Object SQLite, R2 and worker routing. The offline suite replaces the
-secrets with values that fail fast (`OFFLINE_BINDINGS` in `vitest.config.ts`), so a test can never
-reach a paid API or a mailbox. The e2e suite uses the real secrets from `.dev.vars`.
-
-The e2e suite does send a real email (to `SMTP_TO`) from the full-agent test, but its media links are
-signed with the local `DOWNLOAD_SIGNING_SECRET` for a throwaway worker instance. `vitest.e2e.config.ts`
-therefore pins `PUBLIC_BASE_URL` to `http://127.0.0.1:8787`, so a test email never contains a
-production-looking `/media` link that the deployed worker would reject with "Link expired or invalid".
-Only links from a real run (scheduled, or `POST /run` against the deployment) are signed with the
-deployed secret and resolve against the live worker.
+Unit and integration tests run inside the Workers runtime (`@cloudflare/vitest-plugin`) so they exercise
+the real Durable Object SQLite, R2 and worker routing. The offline suite replaces the secrets with values
+that fail fast (`OFFLINE_BINDINGS` in `vitest.config.ts`), so a test can never reach a paid API or a
+mailbox. The e2e suite uses the real secrets from `.dev.vars` and sends a real email (to `SMTP_TO`) from
+the full-agent test; its media links are signed for a throwaway `http://127.0.0.1:8787` instance, so a
+test email never carries a link that looks live.
 
 What the suites cover, mapped to the plan's testing guide:
 
@@ -222,27 +277,22 @@ What the suites cover, mapped to the plan's testing guide:
 - **Source allow-listing.** The model may only cite URLs that `search_trends` returned, so a
   hallucinated link is rejected at submission time. `fetch_source` refuses private addresses.
 - **Cost controls.** Completion budgets are clamped (`MAX_OUTPUT_TOKENS`), turn count is capped,
-  each image gets a wall-clock budget (`IMAGE_TIMEOUT_MS`, 45 s by default) so a slow render cannot
-  swallow the run, image models fall back on region/availability errors, uploads retry transient
-  5xx/429 responses, and every run records tokens, cost, tool calls and duration.
+  each image gets a wall-clock budget (`IMAGE_TIMEOUT_MS`) so a slow render cannot swallow the run,
+  image models fall back on region/availability errors, uploads retry transient 5xx/429 responses, and
+  every run records tokens, cost, tool calls and duration.
 - **Bearer-token gate on the operational routes.** One shared secret (`ADMIN_TOKEN`) instead of
   accounts or sessions: `/run`, `/brand` and `/status` require `Authorization: Bearer <token>`,
-  compared in constant time over SHA-256 digests. An unset or too-short token fails closed (500),
-  `/health` and `/` stay public for uptime checks, and `/media` keeps its expiring signatures.
+  compared in constant time over SHA-256 digests.
 
 ## Known limitations
 
-- **R2 is not enabled on the deployment account**, so production runs the S3 variant against OCI
-  Object Storage (`wrangler.s3.jsonc`). `wrangler.jsonc` (R2) and `wrangler.demo.jsonc` (no media at
-  all) remain available; switching is a `wrangler deploy -c <config>` away.
-- **OCI Object Storage has no free egress and no lifecycle rule yet.** Generated media accumulates in
-  `social-agent-media`; add an expiry rule on `generated/` if the bucket should stay small. Download
-  links expire after 7 days (`DOWNLOAD_SIGNING_SECRET`), but the objects themselves keep living.
 - **Image spend is not in `costUsd`.** `/status` and the run log sum text tokens only; image
-  generations are billed separately by OpenRouter (a live e2e run with one `meta/muse-image` image
-  came to ≈$0.04 in total). With `MAX_PACKAGE_ITEMS=3` and two runs a day, check the OpenRouter
-  balance occasionally rather than relying on the per-run figure.
-- The image models are tried in order (`meta/muse-image`, then `recraft/recraft-v4.1-flash`, then
-  `black-forest-labs/flux-3-image-klein`), so a regional block or 402 on one model only costs a note
-  in the run log.
-- Cron in the Scheduler is UTC; IST times are converted in `src/schedule.ts` and covered by tests.
+  generations are billed separately by the provider, so check the OpenRouter balance occasionally
+  rather than relying on the per-run figure.
+- **The image models are tried in order** (primary, then the two fallbacks), so a regional block or a
+  402 on one model only costs a note in the run log.
+- **Media links expire after 7 days** (`DOWNLOAD_SIGNING_SECRET`), but the objects themselves keep
+  living; add a lifecycle rule on the bucket if generated media should not accumulate.
+- **Cron in the Scheduler is UTC.** The 09:00 and 17:00 IST schedules are converted in
+  `src/schedule.ts` and covered by tests.
+- **No publishing.** The agent only drafts and emails; posting stays manual by design.
