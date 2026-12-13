@@ -122,7 +122,7 @@ not code.
 | `REVIEW_MODEL` | value of `TEXT_MODEL` | Model for the quality-review pass |
 | `IMAGE_MODEL` | `meta/muse-image` | Primary image model |
 | `IMAGE_MODEL_FALLBACKS` | two ids, comma-separated | Tried in order when the primary is unavailable |
-| `MAX_OUTPUT_TOKENS` | `8192` | Per-request completion budget |
+| `MAX_OUTPUT_TOKENS` | `64000` | Per-request completion budget |
 | `IMAGE_TIMEOUT_MS` | `45000` | Wall-clock budget for one image across the fallback chain |
 | `MAX_TURNS` | `12` | Tool rounds one run may take |
 | `HISTORY_DAYS` | `14` | How far back repetition is checked |

@@ -21,7 +21,7 @@
 		"REVIEW_MODEL": "z-ai/glm-5.3-flash",
 		"IMAGE_MODEL": "meta/muse-image",
 		"IMAGE_MODEL_FALLBACKS": "recraft/recraft-v4.1-flash,black-forest-labs/flux-3-image-klein",
-		"MAX_OUTPUT_TOKENS": "8192",
+		"MAX_OUTPUT_TOKENS": "64000",
 		"IMAGE_TIMEOUT_MS": "45000",
 		"MAX_TURNS": "12",
 		"HISTORY_DAYS": "14",

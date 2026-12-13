@@ -82,7 +82,7 @@ const DEFAULTS = {
 	reviewModel: "z-ai/glm-5.3-flash",
 	imageModel: "meta/muse-image",
 	imageFallbacks: ["recraft/recraft-v4.1-flash", "black-forest-labs/flux-3-image-klein"],
-	maxOutputTokens: 8192,
+	maxOutputTokens: 64000,
 	imageTimeoutMs: 45_000,
 	maxTurns: 12,
 	historyDays: 14,
