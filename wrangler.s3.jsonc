@@ -31,8 +31,8 @@
 	"rules": [{ "type": "Text", "globs": ["brand.md"], "fallthrough": true }],
 	"vars": {
 		"AGENT_NAME": "social-agent",
-		"TEXT_MODEL": "z-ai/glm-5.3-flash",
-		"REVIEW_MODEL": "z-ai/glm-5.3-flash",
+		"TEXT_MODEL": "meta/muse-spark-1.3-contributor",
+		"REVIEW_MODEL": "meta/muse-spark-1.3-contributor",
 		"IMAGE_MODEL": "meta/muse-image",
 		"IMAGE_MODEL_FALLBACKS": "recraft/recraft-v4.1-flash,black-forest-labs/flux-3-image-klein",
 		"MAX_OUTPUT_TOKENS": "64000",

@@ -161,7 +161,7 @@ export async function reviewPackage(
 	].join("\n");
 
 	try {
-		const raw = await completeText(models, getTextModel(models, modelId), { system, prompt, maxTokens: 2500, temperature: 0 });
+		const raw = await completeText(models, getTextModel(models, modelId), { system, prompt, maxTokens: 64000, temperature: 0 });
 		const json = extractJsonObject(raw);
 		if (!json) {
 			return { drop: [], notes: [`Quality review returned no usable JSON; package sent unreviewed. Response started: "${raw.slice(0, 120)}"`] };
