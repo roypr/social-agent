@@ -40,7 +40,7 @@
 		"MAX_TURNS": "12",
 		"HISTORY_DAYS": "14",
 		"MAX_PACKAGE_ITEMS": "3",
-		"INDUSTRY_FEEDS": "https://techcrunch.com/feed/,https://feeds.arstechnica.com/arstechnica/index,https://www.techmeme.com/feed.xml",
+		"INDUSTRY_FEEDS": "https://techcrunch.com/feed/,https://www.techmeme.com/feed.xml",
 		"PUBLIC_BASE_URL": "https://social-agent.siphon-social-agent.workers.dev",
 		// Object storage: S3-compatible. Secrets (S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY,
 		// S3_SESSION_TOKEN) are set with `wrangler secret put`, never here.

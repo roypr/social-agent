@@ -128,7 +128,7 @@ export function createToolExtension(ctx: ToolContext): Extension {
 	const searchTrends = defineTool({
 		name: "search_trends",
 		description:
-			"Collect current trends from Google Trends (India) and the configured industry feeds, filtered for freshness, brand relevance and avoided subjects.",
+			"Collect current trends from Google News and the configured industry feeds, filtered for freshness, brand relevance and avoided subjects.",
 		parameters: SearchTrendsArgs,
 		replay: "safe",
 		async execute(args: { max_age_days?: number; limit?: number }) {

@@ -101,4 +101,4 @@ export function parseFeed(xml: string, sourceUrl: string): FeedEntry[] {
 }
 
 /** Google Trends RSS is a normal RSS document; this only documents the source URL shape. */
-export const GOOGLE_TRENDS_INDIA_RSS = "https://trends.google.com/trending/rss?geo=IN";
+export const GOOGLE_TRENDS_INDIA_RSS = "https://news.google.com/rss/search?q=OpenAI+OR+meta+OR+anthropic+OR+Claude+OR+groq+OR+gemini+when:1d&hl=en-US&gl=US&ceid=US:en";
