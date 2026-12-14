@@ -250,7 +250,7 @@ export function createToolExtension(ctx: ToolContext): Extension {
         "instagram": { "caption": "...", "hashtags": ["Tag"] },
         "facebook": { "caption": "...", "hashtags": ["Tag"] }
       },
-      "image_prompt": "a concrete visual description for an image model; describe style, subject and palette; no text in the image",
+      "image_prompt": "a concrete visual description for an image model; describe style, subject and palette; stick to Image style described in system prompt.",
       "alt_text": "one sentence describing the image for accessibility"
     }
   ]
