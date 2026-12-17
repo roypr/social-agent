@@ -31,10 +31,10 @@
 	"rules": [{ "type": "Text", "globs": ["brand.md"], "fallthrough": true }],
 	"vars": {
 		"AGENT_NAME": "social-agent",
-		"TEXT_MODEL": "meta/muse-spark-1.3-contributor",
-		"REVIEW_MODEL": "meta/muse-spark-1.3-contributor",
+		"TEXT_MODEL": "openai/gpt-6.1-terra",
+		"REVIEW_MODEL": "openai/gpt-6-luna",
 		"IMAGE_MODEL": "openai/gpt-image-2.6-sunburst",
-		"IMAGE_MODEL_FALLBACKS": "meta/muse-image,recraft/recraft-v4.1-flash,black-forest-labs/flux-3-image-klein",
+		"IMAGE_MODEL_FALLBACKS": "bytedance-seed/seedream-5-5,recraft/recraft-v4.1-flash,black-forest-labs/flux-3-image-klein",
 		"MAX_OUTPUT_TOKENS": "64000",
 		"IMAGE_TIMEOUT_MS": "45000",
 		"MAX_TURNS": "12",

@@ -60,6 +60,34 @@ async function handleMedia(request: Request, env: Env, key: string): Promise<Res
 	return new Response(object.body, { headers });
 }
 
+type RawLog = { ts: number; level: string; event: string; data?: string };
+
+type NormalizedLog = {
+  time: string;            // ISO 8601, UTC
+  level: string;
+  event: string;
+  data: Record<string, unknown>;
+};
+
+function parseData(raw: string): Record<string, unknown> {
+  // Remove raw line breaks that some entries contain inside the string
+  const cleaned = raw.replace(/[\r\n]+/g, "");
+  try {
+    return JSON.parse(cleaned);
+  } catch {
+    return { raw }; // keep the original if it isn't valid JSON
+  }
+}
+
+export function normalizeLogs(logs: RawLog[]): NormalizedLog[] {
+  return logs.map((log) => ({
+    time: new Date(log.ts).toISOString(),
+    level: log.level,
+    event: log.event,
+	data: parseData(log.data ?? ""),
+  }));
+}
+
 export default {
 	async fetch(request: Request, env: Env): Promise<Response> {
 		const url = new URL(request.url);
@@ -71,7 +99,8 @@ export default {
 			if (path === "/status") {
 				const denied = await guardAdmin(request, env);
 				if (denied) return denied;
-				return json(await agentFor(env).status());
+				const status = await agentFor(env).status();
+				return json({ ...status, logs: normalizeLogs(status.logs ?? []) });
 			}
 
 			if (path === "/brand" && request.method === "PUT") {
