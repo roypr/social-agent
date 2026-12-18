@@ -4,6 +4,7 @@
  */
 
 import type { BrandProfile } from "./brand";
+import { PLATFORMS, type Platform } from "./content";
 import { TIMEZONE } from "./schedule";
 
 export { TIMEZONE };
@@ -26,12 +27,14 @@ export interface InstructionInput {
 	now: Date;
 	slot: string;
 	maxItems: number;
+	/** Platforms this run writes posts for (the PLATFORMS env var). */
+	platforms: Platform[];
 }
 
 /** The session's system instructions: everything that changes between runs. */
 export function buildInstructions(input: InstructionInput): string {
 	const { brand, recentTopics, now, slot, maxItems } = input;
-	const platforms = brand.platforms.length > 0 ? brand.platforms.map((platform) => platform.toLowerCase()).join(", ") : "linkedin, instagram";
+	const platforms = input.platforms.length > 0 ? input.platforms : [...PLATFORMS];
 
 	return [
 		`You are preparing the ${slotLabel(slot)} content package for ${brand.description.split(".")[0] || "the brand"}.`,
@@ -41,7 +44,8 @@ export function buildInstructions(input: InstructionInput): string {
 		brand.markdown,
 		"",
 		"## Platforms required this run",
-		platforms,
+		platforms.join(", "),
+		"Write a post for each of these platforms and for no others. The brand profile above may also cover platforms that are not listed here: use its voice, audience and format guidance for the platforms listed here, and ignore the guidance that applies to platforms that are not listed.",
 		"",
 		"## Recently published topics (do not repeat these angles)",
 		recentTopics.length > 0 ? recentTopics.map((topic) => `- ${topic}`).join("\n") : "- none yet",

@@ -200,7 +200,7 @@ Subjects and claims that should not be published.
 Preferred length, format and style.
 
 ## Social platforms
-LinkedIn, Facebook, Instagram.
+LinkedIn, Facebook, Reddit.
 
 ## Language
 English.
@@ -235,7 +235,7 @@ Each content item should contain:
       "caption": "Post content",
       "hashtags": ["Example"]
     },
-    "instagram": {
+    "reddit": {
       "caption": "Post content",
       "hashtags": ["Example"]
     }

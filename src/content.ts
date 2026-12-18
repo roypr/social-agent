@@ -5,8 +5,13 @@
 
 import { z } from "zod";
 
-export const PLATFORMS = ["linkedin", "facebook", "instagram"] as const;
+export const PLATFORMS = ["linkedin", "facebook", "reddit"] as const;
 export type Platform = (typeof PLATFORMS)[number];
+
+/** Narrowing guard for platform names coming from config or from model output. */
+export function isPlatform(value: string): value is Platform {
+	return (PLATFORMS as readonly string[]).includes(value);
+}
 
 const hashtag = z
 	.string()
@@ -36,7 +41,7 @@ export const contentItemSchema = z.object({
 		.object({
 			linkedin: platformPost.optional(),
 			facebook: platformPost.optional(),
-			instagram: platformPost.optional(),
+			reddit: platformPost.optional(),
 		})
 		.refine((value) => Object.values(value).some(Boolean), "at least one platform post is required"),
 	image_prompt: z.string().trim().min(20).max(800),
@@ -74,15 +79,67 @@ export function formatIssues(error: z.ZodError): string[] {
 	});
 }
 
-export function validateContentPackage(raw: unknown, options: { maxItems?: number; minItems?: number } = {}): ValidationResult {
+export interface ValidationOptions {
+	maxItems?: number;
+	minItems?: number;
+	/** Platforms this run generates posts for. Defaults to every supported platform. */
+	platforms?: Platform[];
+}
+
+/**
+ * Platform keys the model sent that are not supported at all. Checked on the raw
+ * payload because the schema silently strips unknown keys, which would hide a
+ * post written for a platform we no longer publish to.
+ */
+function unsupportedPlatformErrors(parsed: unknown): string[] {
+	const items = (parsed as { items?: unknown } | null)?.items;
+	if (!Array.isArray(items)) return [];
+	const errors: string[] = [];
+	items.forEach((item, index) => {
+		const posts = (item as { platforms?: unknown } | null)?.platforms;
+		if (!posts || typeof posts !== "object") return;
+		for (const key of Object.keys(posts as Record<string, unknown>)) {
+			if (!isPlatform(key)) {
+				errors.push(`items[${index}].platforms.${key}: unsupported platform (supported: ${PLATFORMS.join(", ")})`);
+			}
+		}
+	});
+	return errors;
+}
+
+/** Every enabled platform must have a post, and nothing else may be included. */
+function platformSelectionErrors(items: ContentItem[], enabled: Platform[]): string[] {
+	const errors: string[] = [];
+	items.forEach((item, index) => {
+		for (const platform of enabled) {
+			if (!item.platforms[platform]) {
+				errors.push(`items[${index}].platforms.${platform}: a ${platform} post is required for this run`);
+			}
+		}
+		for (const platform of PLATFORMS) {
+			if (!enabled.includes(platform) && item.platforms[platform]) {
+				errors.push(
+					`items[${index}].platforms.${platform}: ${platform} is not enabled for this run (enabled: ${enabled.join(", ")})`,
+				);
+			}
+		}
+	});
+	return errors;
+}
+
+export function validateContentPackage(raw: unknown, options: ValidationOptions = {}): ValidationResult {
 	const maxItems = options.maxItems ?? 3;
 	const minItems = Math.min(options.minItems ?? 1, maxItems);
+	const enabled = options.platforms?.length ? options.platforms : [...PLATFORMS];
 	let parsed: unknown;
 	try {
 		parsed = typeof raw === "string" ? JSON.parse(raw) : raw;
 	} catch (error) {
 		return { ok: false, errors: [`invalid JSON: ${error instanceof Error ? error.message : String(error)}`] };
 	}
+
+	const unsupported = unsupportedPlatformErrors(parsed);
+	if (unsupported.length > 0) return { ok: false, errors: unsupported };
 
 	const result = contentPackageSchema.safeParse(parsed);
 	if (!result.success) return { ok: false, errors: formatIssues(result.error) };
@@ -92,6 +149,8 @@ export function validateContentPackage(raw: unknown, options: { maxItems?: numbe
 	if (items.length < minItems) {
 		return { ok: false, errors: [`items: at least ${minItems} distinct ideas are required, got ${items.length}`] };
 	}
+	const platformErrors = platformSelectionErrors(items, enabled);
+	if (platformErrors.length > 0) return { ok: false, errors: platformErrors };
 	return { ok: true, data: { ...result.data, items }, errors: [] };
 }
 

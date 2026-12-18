@@ -66,7 +66,8 @@ async function withContext<T>(callback: (context: ToolContext) => Promise<T>): P
 		repo.recordContent("run_prev", [{ ...ITEM, topic: "AI billing at the store counter" }]);
 		const context: ToolContext = {
 			repo,
-			config: loadConfig({ MAX_PACKAGE_ITEMS: "2" }),
+			// The fixture brand publishes on LinkedIn only, so that is all a run asks for.
+			config: loadConfig({ MAX_PACKAGE_ITEMS: "2", PLATFORMS: "linkedin" }),
 			brand: parseBrandProfile(BRAND),
 			runId: "run_test",
 			now: () => Date.parse("2026-12-08T03:30:00Z"),
@@ -164,6 +165,36 @@ describe("agent tools", () => {
 			expect(isError).toBe(true);
 			expect(text).toContain("https://invented.example.com/x");
 			expect(context.submitted).toBeUndefined();
+		});
+	});
+
+	it("rejects a post for a platform that is not enabled for the run", async () => {
+		await withContext(async (context) => {
+			const extension = createToolExtension(context);
+			await call(extension, "search_trends", {});
+			const withReddit = {
+				...ITEM,
+				platforms: {
+					...ITEM.platforms,
+					reddit: { caption: "A Reddit post about the same billing counter, long enough to pass. ".repeat(2), hashtags: [] },
+				},
+			};
+			const { isError, text } = await call(extension, "submit_content_package", {
+				package_json: JSON.stringify({ items: [withReddit, { ...withReddit, topic: "Second idea entirely" }] }),
+			});
+			expect(isError).toBe(true);
+			expect(text).toContain("reddit is not enabled for this run (enabled: linkedin)");
+			expect(context.submitted).toBeUndefined();
+		});
+	});
+
+	it("describes only the configured platforms in the output contract", async () => {
+		await withContext(async (context) => {
+			const contract = createToolExtension(context).sections?.find((entry) => entry.key === "output_contract");
+			const rendered = await contract?.render({} as never, {} as never);
+			expect(rendered).toContain('"linkedin": { "caption"');
+			expect(rendered).not.toContain("facebook");
+			expect(rendered).not.toContain("reddit");
 		});
 	});
 

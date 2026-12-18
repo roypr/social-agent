@@ -37,13 +37,13 @@ export interface EmailPayload {
 const PLATFORM_LABELS: Record<Platform, string> = {
 	linkedin: "LinkedIn",
 	facebook: "Facebook",
-	instagram: "Instagram",
+	reddit: "Reddit",
 };
 
 const PLATFORM_COLORS: Record<Platform, string> = {
 	linkedin: "#0a66c2",
 	facebook: "#1877f2",
-	instagram: "#c13584",
+	reddit: "#ff4500",
 };
 
 export function escapeHtml(value: string): string {

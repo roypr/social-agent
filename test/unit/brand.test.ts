@@ -29,7 +29,7 @@ Practical, specific, no hype.
 
 ## Social platforms
 - LinkedIn
-- Instagram
+- Reddit
 - Facebook
 
 ## Language
@@ -47,7 +47,7 @@ describe("parseBrandProfile", () => {
 		expect(profile.tone).toBe("Practical, specific, no hype.");
 		expect(profile.topics).toEqual(["Retail store operations and billing", "Inventory accuracy", "Practical AI adoption"]);
 		expect(profile.avoid).toEqual(["Political commentary", "Medical advice"]);
-		expect(profile.platforms).toEqual(["LinkedIn", "Instagram", "Facebook"]);
+		expect(profile.platforms).toEqual(["LinkedIn", "Reddit", "Facebook"]);
 		expect(profile.language).toBe("English.");
 		expect(profile.additional).toContain("real deployments");
 	});

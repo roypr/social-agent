@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { findRepetitiveTopics, topicSimilarity, validateContentPackage } from "../../src/content";
+import { findRepetitiveTopics, PLATFORMS, topicSimilarity, validateContentPackage } from "../../src/content";
 
 const validPackage = {
 	summary: "Two angles for the morning run.",
@@ -10,7 +10,8 @@ const validPackage = {
 			sources: [{ title: "Retailers automate billing", url: "https://news.example.com/retail", published_at: "2026-12-07" }],
 			platforms: {
 				linkedin: { caption: "A counter that bills in four seconds changes the queue. ".repeat(3), hashtags: ["#RetailAI", "automation"] },
-				instagram: { caption: "Faster billing, shorter queues. ".repeat(3), hashtags: ["retail"] },
+				facebook: { caption: "Faster billing, shorter queues. ".repeat(3), hashtags: ["retail"] },
+				reddit: { caption: "We cut the checkout queue to four seconds. Here is what it took. ".repeat(2), hashtags: [] },
 			},
 			image_prompt: "A minimal illustration of a shop counter with a tablet showing a billing screen, teal and navy palette",
 			alt_text: "Illustration of a store counter with a billing tablet",
@@ -75,6 +76,45 @@ describe("validateContentPackage", () => {
 	it("rejects a package with no items", () => {
 		const result = validateContentPackage({ items: [] });
 		expect(result.ok).toBe(false);
+	});
+
+	it("requires a post for every platform enabled for the run", () => {
+		const result = validateContentPackage(validPackage, { platforms: ["linkedin", "facebook"] });
+		expect(result.ok).toBe(false);
+		expect(result.errors.join(" | ")).toBe(
+			"items[0].platforms.reddit: reddit is not enabled for this run (enabled: linkedin, facebook)",
+		);
+	});
+
+	it("reports a missing post when an enabled platform is absent", () => {
+		const facebookOnly = structuredClone(validPackage) as any;
+		delete facebookOnly.items[0].platforms.linkedin;
+		delete facebookOnly.items[0].platforms.reddit;
+		expect(validateContentPackage(facebookOnly, { platforms: ["facebook"] }).ok).toBe(true);
+
+		const other = structuredClone(facebookOnly) as any;
+		delete other.items[0].platforms.facebook;
+		other.items[0].platforms.linkedin = validPackage.items[0].platforms.linkedin;
+		const result = validateContentPackage(other, { platforms: ["facebook"] });
+		expect(result.ok).toBe(false);
+		expect(result.errors.join(" | ")).toContain("items[0].platforms.facebook: a facebook post is required for this run");
+	});
+
+	it("keeps the schema and the PLATFORMS list in sync", () => {
+		const posts = Object.fromEntries(
+			PLATFORMS.map((platform) => [platform, { caption: `A post written for ${platform} with enough words. `.repeat(2), hashtags: [] }]),
+		);
+		const result = validateContentPackage({ items: [{ ...validPackage.items[0], platforms: posts }] });
+		expect(result.ok).toBe(true);
+		expect(Object.keys(result.data?.items[0].platforms ?? {})).toEqual([...PLATFORMS]);
+	});
+
+	it("rejects a post written for a platform that is not supported", () => {
+		const withInstagram = structuredClone(validPackage) as any;
+		withInstagram.items[0].platforms.instagram = { caption: "An Instagram caption that is long enough to pass. ".repeat(2), hashtags: [] };
+		const result = validateContentPackage(withInstagram);
+		expect(result.ok).toBe(false);
+		expect(result.errors.join(" | ")).toContain("items[0].platforms.instagram: unsupported platform");
 	});
 });
 

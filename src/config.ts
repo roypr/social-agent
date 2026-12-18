@@ -5,6 +5,7 @@
  */
 
 import type { SocialAgent } from "./agent";
+import { isPlatform, PLATFORMS, type Platform } from "./content";
 
 export interface Env {
 	/** Durable Object namespace holding the single persistent agent. */
@@ -54,6 +55,11 @@ export interface Env {
 	MAX_TURNS?: string;
 	HISTORY_DAYS?: string;
 	MAX_PACKAGE_ITEMS?: string;
+	/**
+	 * Platforms to generate posts for, comma separated (linkedin, facebook, reddit).
+	 * Defaults to every supported platform; unknown entries are ignored.
+	 */
+	PLATFORMS?: string;
 	INDUSTRY_FEEDS?: string;
 	PUBLIC_BASE_URL?: string;
 }
@@ -72,6 +78,8 @@ export interface AppConfig {
 	maxTurns: number;
 	historyDays: number;
 	maxPackageItems: number;
+	/** Platforms every content item must contain a post for (see PLATFORMS in the env). */
+	platforms: Platform[];
 	industryFeeds: string[];
 	publicBaseUrl: string;
 }
@@ -102,6 +110,18 @@ function csv(value: string | undefined): string[] {
 		.filter(Boolean);
 }
 
+/**
+ * Platforms to generate for, in the order given. Unset means every supported
+ * platform; entries that are not supported are dropped so a typo cannot
+ * silently become "no platforms".
+ */
+export function parsePlatforms(value: string | undefined): Platform[] {
+	const requested = csv(value)
+		.map((entry) => entry.toLowerCase())
+		.filter(isPlatform);
+	return requested.length > 0 ? [...new Set(requested)] : [...PLATFORMS];
+}
+
 export function loadConfig(env: Partial<Env>): AppConfig {
 	const imageModels = [
 		env.IMAGE_MODEL?.trim() || DEFAULTS.imageModel,
@@ -117,6 +137,7 @@ export function loadConfig(env: Partial<Env>): AppConfig {
 		maxTurns: positiveInt(env.MAX_TURNS, DEFAULTS.maxTurns),
 		historyDays: positiveInt(env.HISTORY_DAYS, DEFAULTS.historyDays),
 		maxPackageItems: positiveInt(env.MAX_PACKAGE_ITEMS, DEFAULTS.maxPackageItems),
+		platforms: parsePlatforms(env.PLATFORMS),
 		industryFeeds: csv(env.INDUSTRY_FEEDS),
 		publicBaseUrl: (env.PUBLIC_BASE_URL ?? "").trim().replace(/\/+$/, ""),
 	};

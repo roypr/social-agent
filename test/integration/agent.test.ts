@@ -1,6 +1,7 @@
 import { env } from "cloudflare:workers";
 import { evictDurableObject, reset, runInDurableObject } from "cloudflare:test";
 import { afterAll, describe, expect, it } from "vitest";
+import { PLATFORMS } from "../../src/content";
 import { localDateKey, SCHEDULES } from "../../src/schedule";
 import { Repository, sqlAdapter } from "../../src/storage";
 
@@ -14,6 +15,7 @@ describe("SocialAgent lifecycle", () => {
 	it("registers both IST schedules and seeds the brand on first start", async () => {
 		const health = await stub.health();
 		expect(health.ok).toBe(true);
+		expect(health.platforms).toEqual([...PLATFORMS]);
 		expect(health.schedules.map((schedule) => schedule.cron).sort()).toEqual([SCHEDULES.evening, SCHEDULES.morning]);
 		expect(health.schedules.every((schedule) => typeof schedule.nextRun === "number")).toBe(true);
 		expect(health.brandUpdatedAt).toBeGreaterThan(0);

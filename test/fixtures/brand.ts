@@ -35,7 +35,7 @@ Produce 2-3 ideas per package, each with one clear angle. LinkedIn 90-160 words,
 ## Social platforms
 
 - LinkedIn
-- Instagram
+- Reddit
 - Facebook
 
 ## Language

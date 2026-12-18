@@ -40,16 +40,33 @@ describe("prompts", () => {
 			now: new Date("2026-12-08T03:30:00Z"),
 			slot: "morning",
 			maxItems: 3,
+			platforms: ["linkedin", "facebook"],
 		});
 		expect(instructions).toContain("morning content package");
 		expect(instructions).toContain("Northwind Retail Tools");
 		expect(instructions).toContain("AI billing at the store counter");
-		expect(instructions).toContain("linkedin, instagram, facebook");
+		expect(instructions).toContain("## Platforms required this run\nlinkedin, facebook\n");
 		expect(instructions).toContain("Produce 2-3 content items");
 	});
 
+	it("sends the whole brand profile even when only one platform is generated", () => {
+		const instructions = buildInstructions({
+			brand,
+			recentTopics: [],
+			now: new Date("2026-12-08T03:30:00Z"),
+			slot: "morning",
+			maxItems: 3,
+			platforms: ["facebook"],
+		});
+		// The brand file still documents LinkedIn and Reddit guidance.
+		expect(instructions).toContain("- LinkedIn");
+		expect(instructions).toContain("- Reddit");
+		expect(instructions).toContain("## Platforms required this run\nfacebook\n");
+		expect(instructions).toContain("and for no others");
+	});
+
 	it("says so when there is no history yet", () => {
-		const instructions = buildInstructions({ brand, recentTopics: [], now: new Date(), slot: "evening", maxItems: 2 });
+		const instructions = buildInstructions({ brand, recentTopics: [], now: new Date(), slot: "evening", maxItems: 2, platforms: ["reddit"] });
 		expect(instructions).toContain("- none yet");
 		expect(instructions).toContain("Produce 2 content items");
 	});

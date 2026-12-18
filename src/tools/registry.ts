@@ -188,7 +188,11 @@ export function createToolExtension(ctx: ToolContext): Extension {
 		replay: "safe",
 		async execute(args: { package_json: string }) {
 			return traced(ctx, "submit_content_package", async () => {
-				const result = validateContentPackage(args.package_json, { maxItems: ctx.config.maxPackageItems, minItems: 2 });
+				const result = validateContentPackage(args.package_json, {
+					maxItems: ctx.config.maxPackageItems,
+					minItems: 2,
+					platforms: ctx.config.platforms,
+				});
 				if (!result.ok || !result.data) {
 					return errorText(`Package rejected:\n- ${result.errors.join("\n- ")}\nFix these and call submit_content_package again.`);
 				}
@@ -233,12 +237,13 @@ export function createToolExtension(ctx: ToolContext): Extension {
 						"Each idea must be a single, concrete angle that the reader could act on this week.",
 					].join("\n"),
 			),
-			section(
-				"output_contract",
-				() =>
-					[
-						"submit_content_package takes `package_json`, a JSON string with this shape:",
-						`{
+			section("output_contract", () => {
+				const platformBlocks = ctx.config.platforms
+					.map((platform) => `        "${platform}": { "caption": "...", "hashtags": ["Tag"] }`)
+					.join(",\n");
+				return [
+					"submit_content_package takes `package_json`, a JSON string with this shape:",
+					`{
   "summary": "one line editorial note (optional)",
   "items": [
     {
@@ -246,19 +251,17 @@ export function createToolExtension(ctx: ToolContext): Extension {
       "reason": "why this matters to the audience now (1-2 sentences)",
       "sources": [{ "title": "...", "url": "https://...", "published_at": "YYYY-MM-DD" }],
       "platforms": {
-        "linkedin": { "caption": "...", "hashtags": ["Tag"] },
-        "instagram": { "caption": "...", "hashtags": ["Tag"] },
-        "facebook": { "caption": "...", "hashtags": ["Tag"] }
+${platformBlocks}
       },
       "image_prompt": "a concrete visual description for an image model; describe style, subject and palette; stick to Image style described in system prompt.",
       "alt_text": "one sentence describing the image for accessibility"
     }
   ]
 }`,
-						"Include only the platforms listed in the brand profile. Captions must be adapted per platform, not copy-pasted. Hashtags are written without the leading '#'.",
-						"2 items is better than 3 thin ones; 3 is the maximum.",
-					].join("\n"),
-			),
+					`Include a post for each platform listed under "Platforms required this run" (${ctx.config.platforms.join(", ")}) and for no other platform. Captions must be adapted per platform, not copy-pasted. Hashtags are written without the leading '#'.`,
+					"2 items is better than 3 thin ones; 3 is the maximum.",
+				].join("\n");
+			}),
 			section("submission", () => "The run is only successful once submit_content_package returns 'Package accepted'. Do not stop before that."),
 		],
 	};

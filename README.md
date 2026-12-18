@@ -22,8 +22,8 @@ The wider design is written up in [PLAN.md](./PLAN.md); extra notes live in [`do
 
 - **Researches** Google Trends (India) and the configured RSS/Atom feeds, filtered by freshness, brand
   relevance and the brand's avoided subjects.
-- **Writes** 2–3 ideas per run, each with one angle and separate copy for every platform in the brand
-  profile, instead of one post trimmed three ways.
+- **Writes** 2–3 ideas per run, each with one angle and separate copy for every platform the `PLATFORMS`
+  var enables (LinkedIn, Facebook, Reddit), instead of one post trimmed three ways.
 - **Reviews** its own package with a cheap model call that drops unsupported or repetitive items.
 - **Illustrates** the strongest item with an image model; the image is stored privately and linked
   from the email behind an HMAC signature that expires.
@@ -75,7 +75,7 @@ To make it yours:
 | Topics we cover | Bullets. What to look for in the news. These lines also become the keyword list used to score trend relevance. |
 | Topics to avoid | Bullets. Subjects that must never appear; matched as phrases against headlines. |
 | Content preferences | How many ideas per package, angles to rotate, opening lines, image style, per-platform length and hashtag rules. |
-| Social platforms | Bullets. Only these platforms are written. |
+| Social platforms | Bullets. The brand-level record of where it publishes; `PLATFORMS` decides which platforms a run writes for. |
 | Language | Language, spelling variant, currency and units. |
 | Additional instructions | Sourcing rules, compliance constraints, anything that does not fit above. |
 
@@ -127,6 +127,7 @@ not code.
 | `MAX_TURNS` | `12` | Tool rounds one run may take |
 | `HISTORY_DAYS` | `14` | How far back repetition is checked |
 | `MAX_PACKAGE_ITEMS` | `3` | Upper bound on ideas per package |
+| `PLATFORMS` | `linkedin,facebook,reddit` | Platforms a run writes posts for; must be supported names (`linkedin`, `facebook`, `reddit`). The brand profile is still sent in full, so platform guidance for a switched-off platform does no harm |
 | `INDUSTRY_FEEDS` | two tech/retail feeds | Comma-separated RSS/Atom feeds searched every run |
 | `PUBLIC_BASE_URL` | unset | Absolute base for media links; set it to the worker URL |
 | `MEDIA_DRIVER` | unset (auto) | `r2`, `s3`, `none` |
@@ -218,7 +219,7 @@ The Durable Object starts on first request and registers both schedules.
 
 | Route | Purpose | Auth |
 |---|---|---|
-| `GET /health` | Liveness, registered schedules (cron + next run), last run | None |
+| `GET /health` | Liveness, platforms in use, registered schedules (cron + next run), last run | None |
 | `GET /status` | Last 10 runs with stats and the 20 most recent log entries | Admin token |
 | `POST /run` | Manual execution, body `{"slot":"morning"\|"evening"}`; returns the outcome (409 when the run failed) | Admin token |
 | `PUT /brand` | Replace the brand profile with the Markdown body | Admin token |

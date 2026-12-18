@@ -34,6 +34,8 @@ interface ScheduledPayload {
 export interface AgentHealth {
 	ok: boolean;
 	name: string;
+	/** Platforms runs currently write posts for (the PLATFORMS var). */
+	platforms: string[];
 	brandUpdatedAt?: number;
 	schedules: { id: string; callback: string; cron?: string; nextRun?: number }[];
 	lastRun?: RunRecord;
@@ -231,6 +233,7 @@ export class SocialAgent extends DurableObject<Env> {
 		return {
 			ok: true,
 			name: this.config.agentName,
+			platforms: this.config.platforms,
 			brandUpdatedAt: repo.getBrand()?.updatedAt,
 			schedules: (await this.scheduler.list()).map((schedule) => ({
 				id: schedule.id,

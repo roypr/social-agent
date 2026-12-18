@@ -94,7 +94,7 @@ Practical and specific.
 
 ## Social platforms
 - LinkedIn
-- Instagram
+- Reddit
 
 ## Language
 English.
@@ -268,6 +268,7 @@ export async function runContentPipeline(deps: PipelineDeps, input: { runId: str
 			now: new Date(now()),
 			slot: input.slot,
 			maxItems: deps.config.maxPackageItems,
+			platforms: deps.config.platforms,
 		}),
 		prompt: buildRunPrompt({ slot: input.slot, now: new Date(now()) }),
 		toolContext,

@@ -29,7 +29,7 @@ function item(index: number, topic = `Idea number ${index}`): ContentItem {
 		sources: [{ title: `Source ${index}`, url: `https://news.example.com/${index}`, published_at: "2026-12-07" }],
 		platforms: {
 			linkedin: { caption: `LinkedIn caption for idea ${index}. `.repeat(3), hashtags: ["Retail"] },
-			instagram: { caption: `Instagram caption ${index}.`.repeat(3), hashtags: [] },
+			reddit: { caption: `Reddit post for idea ${index}.`.repeat(3), hashtags: [] },
 		},
 		image_prompt: "A flat illustration of a retail counter, teal and navy palette",
 		alt_text: "Illustration of a store counter",

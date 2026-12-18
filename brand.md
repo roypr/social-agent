@@ -71,14 +71,19 @@ between, how a post should open, the image style, and the length plus format
 rules for each platform (for example "LinkedIn: 90-160 words, at most 3
 hashtags"). The agent follows this literally, so use numbers instead of
 adjectives. Mention what must stay out of the post body (links, emojis, prices).
+Write guidance for every platform you may want to publish on: the PLATFORMS
+environment variable decides which of them a run actually produces, so guidance
+for a platform that is currently switched off is harmless.
 -->
 
 ## Social platforms
 
 <!--
-Bullet list of the platforms to write posts for, one per line, using their
-common names (LinkedIn, Instagram, Facebook, X, Threads, ...). Only the
-platforms listed here are produced; anything missing is skipped.
+Bullet list of the platforms this brand publishes on, one per line, using the
+supported names: LinkedIn, Facebook, Reddit. The PLATFORMS environment variable
+(comma separated, lowercase) decides which of them a run writes posts for; this
+list stays the brand-level record, and the platform guidance above reaches the
+agent either way.
 -->
 
 ## Language

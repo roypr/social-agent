@@ -13,7 +13,7 @@ const payload: EmailPayload = {
 			sources: [{ title: "Retailers automate billing", url: "https://news.example.com/retail?q=1&x=2", publishedAt: "2026-12-07" }],
 			posts: [
 				{ platform: "linkedin", label: "LinkedIn", caption: "Four seconds per bill.\nThat is the whole story.", hashtags: ["RetailAI", "billing"] },
-				{ platform: "instagram", label: "Instagram", caption: "Shorter queues. Happier customers.", hashtags: [] },
+				{ platform: "reddit", label: "Reddit", caption: "Shorter queues. Happier customers.", hashtags: [] },
 			],
 			imageUrl: "https://agent.example.workers.dev/media/generated/1.png?exp=1&sig=abc",
 			altText: "A store counter with a billing tablet",
