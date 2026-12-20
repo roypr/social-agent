@@ -31,6 +31,24 @@ describe("Repository on Durable Object SQLite", () => {
 		});
 	});
 
+	it("stores platform guidance separately and replaces it as a whole", async () => {
+		await withRepo((repo) => {
+			repo.seedPlatformGuidance({ linkedin: "first", facebook: "keep" }, 1000);
+			repo.seedPlatformGuidance({ linkedin: "second" }, 2000);
+			expect(repo.getPlatformGuidance().linkedin).toEqual({ content: "first", updatedAt: 1000 });
+
+			repo.setPlatformGuidance("linkedin", "edited", 3000);
+			expect(repo.getPlatformGuidance().linkedin).toEqual({ content: "edited", updatedAt: 3000 });
+
+			// Replacing from a brand document drops platforms the document left out.
+			repo.replacePlatformGuidance({ reddit: "plain title" }, 4000);
+			expect(repo.getPlatformGuidance()).toEqual({ reddit: { content: "plain title", updatedAt: 4000 } });
+
+			repo.clearPlatformGuidance("reddit");
+			expect(repo.getPlatformGuidance()).toEqual({});
+		});
+	});
+
 	it("claims a slot once, refuses a live duplicate and retries a failed run", async () => {
 		await withRepo((repo) => {
 			const now = 10_000_000;

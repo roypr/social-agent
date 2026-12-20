@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import brandMarkdown from "brand.md";
-import { parseBrandProfile } from "../../src/brand";
+import { parseBrandProfile, splitBrandMarkdown } from "../../src/brand";
 import { loadConfig } from "../../src/config";
 
 /** Headings the parser and the shared brand structure depend on. */
@@ -11,7 +11,7 @@ const SECTIONS = [
 	"Topics we cover",
 	"Topics to avoid",
 	"Content preferences",
-	"Social platforms",
+	"Platform guidance",
 	"Language",
 	"Additional instructions",
 ];
@@ -29,6 +29,15 @@ describe("worker environment", () => {
 		expect(profile.topics).toEqual([]);
 		expect(profile.keywords).toEqual([]);
 		expect(profile.markdown).not.toContain("<!--");
+	});
+
+	it("documents every supported platform and nothing else", () => {
+		const split = splitBrandMarkdown(brandMarkdown);
+		expect(split.hasPlatformSection).toBe(true);
+		// The template's platform sections are comments only, so nothing is seeded.
+		expect(split.platformGuidance).toEqual({});
+		for (const name of ["LinkedIn", "Facebook", "Reddit"]) expect(brandMarkdown).toContain(`### ${name}`);
+		expect(brandMarkdown).not.toContain("Instagram");
 	});
 
 	it("resolves configuration from wrangler vars", () => {

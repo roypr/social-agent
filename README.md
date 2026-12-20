@@ -64,8 +64,8 @@ To make it yours:
    reaches the model, but an empty section still means the agent knows nothing about that part.
 2. Keep the heading names and order. The parser matches on the heading text, so a renamed heading is
    silently ignored.
-3. Write list sections (`Topics we cover`, `Topics to avoid`, `Social platforms`) as bullet lists, one
-   entry per line; every other section is read as prose.
+3. Write list sections (`Topics we cover`, `Topics to avoid`) as bullet lists, one entry per line;
+   every other section is read as prose. `Platform guidance` is split by its `###` subheadings.
 
 | Section | What belongs there |
 |---|---|
@@ -74,10 +74,21 @@ To make it yours:
 | Overall tone | How the brand sounds, plus the words and moves to avoid. |
 | Topics we cover | Bullets. What to look for in the news. These lines also become the keyword list used to score trend relevance. |
 | Topics to avoid | Bullets. Subjects that must never appear; matched as phrases against headlines. |
-| Content preferences | How many ideas per package, angles to rotate, opening lines, image style, per-platform length and hashtag rules. |
-| Social platforms | Bullets. The brand-level record of where it publishes; `PLATFORMS` decides which platforms a run writes for. |
+| Content preferences | How many ideas per package, angles to rotate, opening lines, image style, what must stay out of the post body — rules that apply to every platform. |
+| Platform guidance | One `### LinkedIn` / `### Facebook` / `### Reddit` subsection per platform with its length, structure and hashtag rules. An unsupported heading is rejected. |
 | Language | Language, spelling variant, currency and units. |
 | Additional instructions | Sourcing rules, compliance constraints, anything that does not fit above. |
+
+The per-platform subsections are stored separately from the shared profile, and a run only sends the
+guidance for the platforms in `PLATFORMS` (`## Platform guidance` appears in the model's instructions
+with just those platforms). Empty sections are left out, and a selected platform with no guidance says
+so instead of borrowing another platform's rules.
+
+`GET /brand` shows the stored profile, the platform guidance and the exact text a run would receive for
+the current `PLATFORMS`. One platform's guidance can be read and written on its own with
+`GET /brand/platforms/:platform` and `PUT /brand/platforms/:platform`; `PUT /brand` with a whole
+document replaces all platform guidance if the document contains a `## Platform guidance` section, and
+leaves it alone if it does not.
 
 `brand.md` is bundled into the worker and seeded into SQLite on the first run. Editing the file after
 that does not overwrite an existing profile — use `PUT /brand` (or wipe the Durable Object) to update a
@@ -127,7 +138,7 @@ not code.
 | `MAX_TURNS` | `12` | Tool rounds one run may take |
 | `HISTORY_DAYS` | `14` | How far back repetition is checked |
 | `MAX_PACKAGE_ITEMS` | `3` | Upper bound on ideas per package |
-| `PLATFORMS` | `linkedin,facebook,reddit` | Platforms a run writes posts for; must be supported names (`linkedin`, `facebook`, `reddit`). The brand profile is still sent in full, so platform guidance for a switched-off platform does no harm |
+| `PLATFORMS` | `linkedin,facebook,reddit` | Platforms a run writes posts for; must be supported names (`linkedin`, `facebook`, `reddit`). Only the platform guidance for these platforms reaches the model |
 | `INDUSTRY_FEEDS` | two tech/retail feeds | Comma-separated RSS/Atom feeds searched every run |
 | `PUBLIC_BASE_URL` | unset | Absolute base for media links; set it to the worker URL |
 | `MEDIA_DRIVER` | unset (auto) | `r2`, `s3`, `none` |
@@ -202,12 +213,12 @@ The Durable Object starts on first request and registers both schedules.
 | Path | Purpose |
 |---|---|
 | `src/agent.ts` | Durable Object: Lifecycle, Pi harness, Scheduler, run execution, RPC surface |
-| `src/index.ts` | Worker entry: `/health`, `/status`, `/run`, `/brand`, `/media/:key` |
+| `src/index.ts` | Worker entry: `/health`, `/status`, `/run`, `/brand`, `/brand/platforms`, `/media/:key` |
 | `src/pipeline.ts` | Deterministic delivery: repeat guard, review, images, object storage, email, history |
 | `src/tools/*` | Tool implementations and their Pi registrations |
 | `src/lib/*` | RSS/Atom parser, HTML extraction, HTTP retries, SMTP, signing, models, transcript accounting |
 | `src/lib/objects/*` | `ObjectStore` contract with R2 and S3-compatible adapters, resolved by `createObjectStore` |
-| `src/brand.ts` | Brand profile parser (the Markdown stays the source of truth) |
+| `src/brand.ts` | Brand profile parser, platform-guidance split and the guide renderer the prompt uses |
 | `src/content.ts` | Zod contract for a content package + repetition detection |
 | `src/storage.ts` | SQLite repository (brand, runs, content, media, logs) |
 | `brand.md` | Brand profile template, bundled as a text module and seeded into SQLite |
@@ -222,7 +233,11 @@ The Durable Object starts on first request and registers both schedules.
 | `GET /health` | Liveness, platforms in use, registered schedules (cron + next run), last run | None |
 | `GET /status` | Last 10 runs with stats and the 20 most recent log entries | Admin token |
 | `POST /run` | Manual execution, body `{"slot":"morning"\|"evening"}`; returns the outcome (409 when the run failed) | Admin token |
-| `PUT /brand` | Replace the brand profile with the Markdown body | Admin token |
+| `PUT /brand` | Replace the brand profile with the Markdown body (replaces platform guidance too when the body has a `## Platform guidance` section) | Admin token |
+| `GET /brand` | Stored profile, per-platform guidance and the exact text a run would receive | Admin token |
+| `GET /brand/platforms` | Guidance for every stored platform, with the platforms enabled here | Admin token |
+| `GET /brand/platforms/:platform` | One platform's guidance | Admin token |
+| `PUT /brand/platforms/:platform` | Set one platform's guidance; an empty body clears it | Admin token |
 | `GET /media/:key?exp=&sig=` | Signed, expiring download from the private media bucket | Signed link |
 
 Protected routes expect `Authorization: Bearer <ADMIN_TOKEN>` and answer 401 without it. The gate fails

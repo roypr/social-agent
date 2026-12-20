@@ -46,6 +46,84 @@ describe("worker HTTP surface", () => {
 		expect(rejected.status).toBe(400);
 	});
 
+	it("shows the current brand instructions and what a run would receive", async () => {
+		const markdown = [
+			"# Brand profile",
+			"",
+			"## Overall tone",
+			"Plain-spoken and practical.",
+			"",
+			"## Platform guidance",
+			"",
+			"### LinkedIn",
+			"90-160 words, at most 3 hashtags.",
+			"",
+			"### Reddit",
+			"No hashtags, plain title.",
+		].join("\n");
+		const saved = await fetchAuthed("/brand", { method: "PUT", body: markdown });
+		expect(saved.status).toBe(200);
+		expect(((await saved.json()) as { platformGuidanceUpdated: boolean }).platformGuidanceUpdated).toBe(true);
+
+		const response = await fetchAuthed("/brand");
+		expect(response.status).toBe(200);
+		const body = (await response.json()) as {
+			markdown: string;
+			platforms: string[];
+			platformGuidance: Record<string, { content: string }>;
+			effective: string;
+		};
+		// The stored profile no longer carries the platform sections.
+		expect(body.markdown).toContain("## Overall tone");
+		expect(body.markdown).not.toContain("90-160 words");
+		expect(body.platformGuidance.linkedin.content).toBe("90-160 words, at most 3 hashtags.");
+		expect(body.platformGuidance.reddit.content).toBe("No hashtags, plain title.");
+		// The env selects linkedin, facebook and reddit by default (wrangler.jsonc).
+		expect(body.platforms).toEqual(["linkedin", "facebook", "reddit"]);
+		expect(body.effective).toContain("### LinkedIn");
+		expect(body.effective).toContain("### Facebook");
+	});
+
+	it("reads and writes one platform's guidance on its own", async () => {
+		const put = await fetchAuthed("/brand/platforms/reddit", { method: "PUT", body: "400-600 words, no hashtags." });
+		expect(put.status).toBe(200);
+
+		const one = await fetchAuthed("/brand/platforms/reddit");
+		expect(one.status).toBe(200);
+		const body = (await one.json()) as { platform: string; content: string; updatedAt: number; configured: boolean };
+		expect(body.platform).toBe("reddit");
+		expect(body.content).toBe("400-600 words, no hashtags.");
+		expect(body.updatedAt).toBeGreaterThan(0);
+		expect(body.configured).toBe(true);
+
+		const all = (await (await fetchAuthed("/brand/platforms")).json()) as {
+			configured: string[];
+			supported: string[];
+			guidance: Record<string, { content: string }>;
+		};
+		expect(all.supported).toEqual(["linkedin", "facebook", "reddit"]);
+		expect(all.guidance.reddit.content).toBe("400-600 words, no hashtags.");
+		// Editing one platform leaves the others alone.
+		expect(all.guidance.linkedin.content).toContain("90-160 words");
+
+		// An empty body clears the platform's guidance.
+		const cleared = await fetchAuthed("/brand/platforms/reddit", { method: "PUT", body: "   " });
+		expect(((await cleared.json()) as { cleared: boolean }).cleared).toBe(true);
+		const after = (await (await fetchAuthed("/brand/platforms/reddit")).json()) as { content: string; updatedAt: number };
+		expect(after.content).toBe("");
+		expect(after.updatedAt).toBe(0);
+
+		expect((await fetchAuthed("/brand/platforms/instagram")).status).toBe(400);
+		expect((await fetchAuthed("/brand/platforms/instagram", { method: "PUT", body: "x" })).status).toBe(400);
+	});
+
+	it("rejects a brand document that names an unsupported platform", async () => {
+		const body = "# Brand profile\n\n## Overall tone\nPractical.\n\n## Platform guidance\n\n### Instagram\n40-90 words.\n";
+		const response = await fetchAuthed("/brand", { method: "PUT", body });
+		expect(response.status).toBe(400);
+		expect(((await response.json()) as { error: string }).error).toContain("Instagram");
+	});
+
 	it("returns 404 for unknown routes and rejects GET on /run", async () => {
 		expect((await fetchWorker("/nope")).status).toBe(404);
 		expect((await fetchWorker("/run")).status).toBe(404);
@@ -72,6 +150,10 @@ describe("worker HTTP surface", () => {
 			expect(denied.headers.get("www-authenticate")).toContain("Bearer");
 			expect((await fetchWorker("/run", { method: "POST", body: "{}" })).status).toBe(401);
 			expect((await fetchWorker("/brand", { method: "PUT", body: "# Brand\n\n## Tone\nWarm.\n" })).status).toBe(401);
+			expect((await fetchWorker("/brand")).status).toBe(401);
+			expect((await fetchWorker("/brand/platforms")).status).toBe(401);
+			expect((await fetchWorker("/brand/platforms/linkedin")).status).toBe(401);
+			expect((await fetchWorker("/brand/platforms/linkedin", { method: "PUT", body: "x" })).status).toBe(401);
 		});
 
 		it("rejects a wrong token, a truncated token and a non-bearer scheme", async () => {

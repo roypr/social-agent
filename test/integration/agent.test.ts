@@ -39,6 +39,23 @@ describe("SocialAgent lifecycle", () => {
 		expect((await stub.health()).brandUpdatedAt).toBe(saved.updatedAt);
 	});
 
+	it("persists platform guidance and reports the effective instructions", async () => {
+		const markdown =
+			"# Brand profile\n\n## Overall tone\nDry and factual.\n\n## Platform guidance\n\n### LinkedIn\nShort and factual.\n";
+		const saved = await stub.setBrand(markdown);
+		expect(saved.platformGuidanceUpdated).toBe(true);
+		await stub.setPlatformGuidance("reddit", "Plain title, no hashtags.");
+
+		await evictDurableObject(stub);
+
+		const profile = await stub.brandProfile();
+		expect(profile.markdown).not.toContain("Short and factual.");
+		expect(profile.platformGuidance.linkedin.content).toBe("Short and factual.");
+		expect(profile.platformGuidance.reddit.content).toBe("Plain title, no hashtags.");
+		expect(profile.effective).toContain("### LinkedIn");
+		expect(profile.effective).toContain("### Reddit");
+	});
+
 });
 
 describe("scheduled occurrence guard", () => {

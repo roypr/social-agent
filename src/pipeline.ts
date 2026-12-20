@@ -8,7 +8,7 @@
  */
 
 import type { MutableModels } from "@earendil-works/pi-ai/models";
-import { parseBrandProfile, type BrandProfile } from "./brand";
+import { guidanceFromRows, parseBrandProfile, splitBrandMarkdown, type BrandProfile } from "./brand";
 import { loadSmtpConfig, type AppConfig, type Env, type SmtpConfig } from "./config";
 import { findRepetitiveTopics, PLATFORMS, type ContentItem, type ContentPackage } from "./content";
 import { renderEmail, platformLabel, type EmailItem, type EmailPlatformPost } from "./email/template";
@@ -91,10 +91,6 @@ Practical and specific.
 
 ## Content preferences
 2-3 ideas per package.
-
-## Social platforms
-- LinkedIn
-- Reddit
 
 ## Language
 English.
@@ -242,9 +238,15 @@ export async function runContentPipeline(deps: PipelineDeps, input: { runId: str
 	const notes: string[] = [];
 	const log = deps.log ?? (() => undefined);
 
-	const brandRow = deps.repo.getBrand();
-	if (!brandRow) deps.repo.seedBrand(deps.brandFallback ?? DEFAULT_BRAND, startedAt);
-	const brand = parseBrandProfile(deps.repo.getBrand()?.content ?? deps.brandFallback ?? DEFAULT_BRAND);
+	const fallback = splitBrandMarkdown(deps.brandFallback ?? DEFAULT_BRAND);
+	if (!deps.repo.getBrand()) {
+		deps.repo.seedBrand(fallback.base, startedAt);
+		deps.repo.seedPlatformGuidance(fallback.platformGuidance, startedAt);
+	}
+	const brand = parseBrandProfile(
+		deps.repo.getBrand()?.content ?? fallback.base,
+		guidanceFromRows(deps.repo.getPlatformGuidance()),
+	);
 
 	const recent = deps.repo.recentContent(startedAt - deps.config.historyDays * 86_400_000, 20);
 	const recentTopics = recent.map((row) => row.topic);

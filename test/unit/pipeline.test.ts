@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { localDateKey, SCHEDULES, slotKey } from "../../src/schedule";
 import { buildInstructions, buildRunPrompt, formatInTimezone } from "../../src/prompt";
-import { parseBrandProfile } from "../../src/brand";
+import { parseBrandProfile, splitBrandMarkdown } from "../../src/brand";
 import { base64ToBytes, extractJsonObject, formatLocalTimestamp, reviewPackage, runContentPipeline, slugify } from "../../src/pipeline";
 import { summariseTranscript } from "../../src/lib/transcript";
 import { createModelGateway, generateImage, getTextModel, modelRef, piModel } from "../../src/lib/models";
@@ -27,7 +27,8 @@ describe("schedules", () => {
 });
 
 describe("prompts", () => {
-	const brand = parseBrandProfile(SAMPLE_BRAND);
+	const split = splitBrandMarkdown(SAMPLE_BRAND);
+	const brand = parseBrandProfile(split.base, split.platformGuidance);
 
 	it("formats times in IST", () => {
 		expect(formatInTimezone(new Date("2026-12-08T03:30:00Z"))).toBe("8 Dec 2026, 09:00");
@@ -49,7 +50,7 @@ describe("prompts", () => {
 		expect(instructions).toContain("Produce 2-3 content items");
 	});
 
-	it("sends the whole brand profile even when only one platform is generated", () => {
+	it("sends only the platform guidance for the platforms this run generates", () => {
 		const instructions = buildInstructions({
 			brand,
 			recentTopics: [],
@@ -58,9 +59,13 @@ describe("prompts", () => {
 			maxItems: 3,
 			platforms: ["facebook"],
 		});
-		// The brand file still documents LinkedIn and Reddit guidance.
-		expect(instructions).toContain("- LinkedIn");
-		expect(instructions).toContain("- Reddit");
+		expect(instructions).toContain("### Facebook");
+		expect(instructions).toContain("120-180 words, conversational, at most 4 hashtags.");
+		// Guidance for the platforms this run does not generate must not reach the model.
+		expect(instructions).not.toContain("### LinkedIn");
+		expect(instructions).not.toContain("90-160 words");
+		expect(instructions).not.toContain("### Reddit");
+		expect(instructions).not.toContain("No hashtags, plain title.");
 		expect(instructions).toContain("## Platforms required this run\nfacebook\n");
 		expect(instructions).toContain("and for no others");
 	});

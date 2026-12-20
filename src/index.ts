@@ -1,12 +1,15 @@
 /**
  * Worker entry point. There is no dashboard: the HTTP surface is limited to
- * operations (health/status), a manual trigger, brand updates and the signed
- * media download route that the email links to. The operational routes
- * (/run, /brand, /status) require the ADMIN_TOKEN bearer token (./lib/auth);
- * /health, / and the signed media downloads stay public.
+ * operations (health/status), a manual trigger, brand reads and updates
+ * (including per-platform guidance) and the signed media download route that
+ * the email links to. The operational routes (/run, /brand, /brand/platforms,
+ * /status) require the ADMIN_TOKEN bearer token (./lib/auth); /health, / and the
+ * signed media downloads stay public.
  */
 
+import { splitBrandMarkdown } from "./brand";
 import { loadConfig, requireSigningSecret, type Env } from "./config";
+import { isPlatform, PLATFORMS } from "./content";
 import { guardAdmin } from "./lib/auth";
 import { createObjectStore, type StoredObject } from "./lib/objects";
 import { verifyMediaSignature } from "./lib/signing";
@@ -103,12 +106,55 @@ export default {
 				return json({ ...status, logs: normalizeLogs(status.logs ?? []) });
 			}
 
-			if (path === "/brand" && request.method === "PUT") {
+			if (path === "/brand") {
 				const denied = await guardAdmin(request, env);
 				if (denied) return denied;
-				const markdown = await request.text();
-				if (markdown.trim().length < 20) return json({ ok: false, error: "Brand profile looks empty" }, 400);
-				return json(await agentFor(env).setBrand(markdown));
+				const agent = agentFor(env);
+				if (request.method === "GET") return json(await agent.brandProfile());
+				if (request.method === "PUT") {
+					const markdown = await request.text();
+					let split: { base: string };
+					try {
+						split = splitBrandMarkdown(markdown);
+					} catch (error) {
+						return json({ ok: false, error: error instanceof Error ? error.message : String(error) }, 400);
+					}
+					if (split.base.trim().length < 20) return json({ ok: false, error: "Brand profile looks empty" }, 400);
+					return json(await agent.setBrand(markdown));
+				}
+				return json({ ok: false, error: "Method not allowed" }, 405);
+			}
+
+			if (path === "/brand/platforms" && request.method === "GET") {
+				const denied = await guardAdmin(request, env);
+				if (denied) return denied;
+				const agent = agentFor(env);
+				const [profile, guidance] = await Promise.all([agent.brandProfile(), agent.platformGuidance()]);
+				return json({ configured: profile.platforms, supported: [...PLATFORMS], guidance });
+			}
+
+			if (path.startsWith("/brand/platforms/")) {
+				const denied = await guardAdmin(request, env);
+				if (denied) return denied;
+				const platform = decodeURIComponent(path.slice("/brand/platforms/".length)).toLowerCase();
+				if (!isPlatform(platform)) {
+					return json({ ok: false, error: `Unsupported platform; supported: ${PLATFORMS.join(", ")}` }, 400);
+				}
+				const agent = agentFor(env);
+				if (request.method === "GET") {
+					const [profile, guidance] = await Promise.all([agent.brandProfile(), agent.platformGuidance()]);
+					const row = guidance[platform];
+					return json({
+						platform,
+						configured: profile.platforms.includes(platform),
+						content: row?.content ?? "",
+						updatedAt: row?.updatedAt ?? 0,
+					});
+				}
+				if (request.method === "PUT") {
+					return json(await agent.setPlatformGuidance(platform, await request.text()));
+				}
+				return json({ ok: false, error: "Method not allowed" }, 405);
 			}
 
 			if (path === "/run" && request.method === "POST") {
@@ -135,7 +181,11 @@ export default {
 						"GET /health": "agent liveness, schedules and last run",
 						"GET /status": "recent runs and logs (admin token)",
 						"POST /run": 'manual content run, body {"slot":"morning"|"evening"} (admin token)',
+						"GET /brand": "current brand profile, platform guidance and the text a run receives (admin token)",
 						"PUT /brand": "replace the brand profile with a Markdown body (admin token)",
+						"GET /brand/platforms": "per-platform guidance for every stored platform (admin token)",
+						"GET /brand/platforms/:platform": "one platform's guidance (admin token)",
+						"PUT /brand/platforms/:platform": "set one platform's guidance; an empty body clears it (admin token)",
 						"GET /media/:key?exp=&sig=": "signed media download used by the email",
 					},
 				});

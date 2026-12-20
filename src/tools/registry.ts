@@ -6,7 +6,7 @@
 
 import { defineTool, section, type Extension, type ToolRegistration } from "@earendil-works/pi-durable";
 import { int, obj, opt, str } from "@earendil-works/pi-schema";
-import type { BrandProfile } from "../brand";
+import { renderBrandGuide, type BrandProfile } from "../brand";
 import type { AppConfig } from "../config";
 import { validateContentPackage, type ContentPackage } from "../content";
 import type { Repository } from "../storage";
@@ -103,7 +103,7 @@ export function createToolExtension(ctx: ToolContext): Extension {
 		parameters: NoArgs,
 		replay: "safe",
 		async execute() {
-			return traced(ctx, "get_brand_instructions", async () => text(ctx.brand.markdown));
+			return traced(ctx, "get_brand_instructions", async () => text(renderBrandGuide(ctx.brand, ctx.config.platforms)));
 		},
 	});
 

@@ -30,13 +30,21 @@ Plain-spoken and practical, like a capable engineer talking across the counter. 
 
 ## Content preferences
 
-Produce 2-3 ideas per package, each with one clear angle. LinkedIn 90-160 words, at most 3 hashtags. Keep links out of the post body.
+Produce 2-3 ideas per package, each with one clear angle. Keep links out of the post body.
 
-## Social platforms
+## Platform guidance
 
-- LinkedIn
-- Reddit
-- Facebook
+### LinkedIn
+
+90-160 words, hook line, 2-3 short paragraphs, at most 3 hashtags.
+
+### Facebook
+
+120-180 words, conversational, at most 4 hashtags.
+
+### Reddit
+
+300-500 words, plain title, no hashtags, no promotional tone.
 
 ## Language
 

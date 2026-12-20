@@ -15,6 +15,8 @@ import { PiHarness } from "agents/harness/pi";
 import { Lifecycle } from "agents/lifecycle";
 import { Scheduler } from "agents/schedules";
 import brandMarkdown from "brand.md";
+import { guidanceFromRows, parseBrandProfile, renderBrandGuide, splitBrandMarkdown } from "./brand";
+import type { Platform } from "./content";
 import { loadConfig, requireOpenRouterKey, type AppConfig, type Env } from "./config";
 import { createObjectStore } from "./lib/objects";
 import { createModelGateway } from "./lib/models";
@@ -45,6 +47,18 @@ export interface AgentStatus extends AgentHealth {
 	runs: RunRecord[];
 	/** `data` is JSON-encoded so the payload stays RPC-serialisable. */
 	logs: { ts: number; level: string; event: string; data?: string }[];
+}
+
+/** What `GET /brand` reports: the stored profile plus what a run would actually receive. */
+export interface AgentBrand {
+	updatedAt: number;
+	markdown: string;
+	/** Platforms runs currently generate (the PLATFORMS var). */
+	platforms: Platform[];
+	/** Stored platform guidance, keyed by platform; a missing key means none recorded. */
+	platformGuidance: Record<string, { content: string; updatedAt: number }>;
+	/** The brand text a run with the current PLATFORMS var sends to the model. */
+	effective: string;
 }
 
 export class SocialAgent extends DurableObject<Env> {
@@ -107,7 +121,9 @@ export class SocialAgent extends DurableObject<Env> {
 	async onStart(): Promise<void> {
 		const repo = this.repo;
 		repo.init();
-		repo.seedBrand(brandMarkdown);
+		const seeded = splitBrandMarkdown(brandMarkdown);
+		repo.seedBrand(seeded.base);
+		repo.seedPlatformGuidance(seeded.platformGuidance);
 		for (const slot of Object.keys(SCHEDULES) as RunSlot[]) {
 			await this.scheduler.set(SCHEDULES[slot], "scheduledRun", { slot }, { idempotent: true });
 		}
@@ -259,18 +275,57 @@ export class SocialAgent extends DurableObject<Env> {
 		};
 	}
 
-	/** RPC: replace the brand profile without a deploy. */
-	async setBrand(markdown: string): Promise<{ updatedAt: number }> {
+	/**
+	 * RPC: replace the brand profile without a deploy. A `## Platform guidance`
+	 * section in the document replaces the stored platform guidance as a whole;
+	 * without that section the platform rows are left untouched.
+	 */
+	async setBrand(markdown: string): Promise<{ updatedAt: number; platformGuidanceUpdated: boolean }> {
 		await this.lifecycle.start();
-		if (markdown.trim().length < 20) throw new Error("Brand profile looks empty");
+		const { base, platformGuidance, hasPlatformSection } = splitBrandMarkdown(markdown);
+		if (base.trim().length < 20) throw new Error("Brand profile looks empty");
 		const updatedAt = Date.now();
-		this.repo.setBrand(markdown, updatedAt);
-		this.repo.log("brand", "info", "brand_updated", { length: markdown.length });
-		return { updatedAt };
+		this.repo.setBrand(base, updatedAt);
+		if (hasPlatformSection) this.repo.replacePlatformGuidance(platformGuidance, updatedAt);
+		this.repo.log("brand", "info", "brand_updated", { length: base.length, platformGuidanceUpdated: hasPlatformSection });
+		return { updatedAt, platformGuidanceUpdated: hasPlatformSection };
 	}
 
 	async getBrand(): Promise<string> {
 		await this.lifecycle.start();
-		return this.repo.getBrand()?.content ?? brandMarkdown;
+		return this.repo.getBrand()?.content ?? splitBrandMarkdown(brandMarkdown).base;
+	}
+
+	/** RPC: the current brand profile, its platform guidance and the text a run would see. */
+	async brandProfile(): Promise<AgentBrand> {
+		await this.lifecycle.start();
+		const stored = this.repo.getBrand();
+		const markdown = stored?.content ?? splitBrandMarkdown(brandMarkdown).base;
+		const rows = this.repo.getPlatformGuidance();
+		const brand = parseBrandProfile(markdown, guidanceFromRows(rows));
+		return {
+			updatedAt: stored?.updatedAt ?? 0,
+			markdown,
+			platforms: [...this.config.platforms],
+			platformGuidance: rows,
+			effective: renderBrandGuide(brand, this.config.platforms),
+		};
+	}
+
+	/** RPC: every stored platform guidance row, keyed by platform. */
+	async platformGuidance(): Promise<Record<string, { content: string; updatedAt: number }>> {
+		await this.lifecycle.start();
+		return this.repo.getPlatformGuidance();
+	}
+
+	/** RPC: set one platform's guidance; empty content clears it. */
+	async setPlatformGuidance(platform: Platform, content: string): Promise<{ platform: Platform; updatedAt: number; cleared: boolean }> {
+		await this.lifecycle.start();
+		const text = content.trim();
+		const updatedAt = Date.now();
+		if (text) this.repo.setPlatformGuidance(platform, text, updatedAt);
+		else this.repo.clearPlatformGuidance(platform);
+		this.repo.log("brand", "info", "platform_guidance_updated", { platform, cleared: !text });
+		return { platform, updatedAt, cleared: !text };
 	}
 }

@@ -10,8 +10,12 @@ How to fill it in:
 - Replace each comment with the real content for your brand. Comments are
   stripped before the profile reaches the model, so it is safe to leave them,
   but the empty section still means the agent knows nothing about that part.
-- Bullet lists are read item by item (Topics we cover, Topics to avoid, Social
-  platforms). Every other section is read as plain prose.
+- Bullet lists are read item by item (Topics we cover, Topics to avoid). Every
+  other section is read as plain prose; Platform guidance is split by its
+  `###` platform headings.
+- Only the guidance for the platforms a run generates reaches the model, and
+  empty sections are left out of its instructions. `GET /brand` shows exactly
+  what a run would receive.
 
 Use the language your audience uses. Facts written here are treated as true and
 may be reused in posts, so do not put guesses or aspirations in this file.
@@ -66,24 +70,42 @@ headlines and post topics, so write the words that would actually appear.
 ## Content preferences
 
 <!--
-How a package is written: how many ideas per package, which angles to rotate
-between, how a post should open, the image style, and the length plus format
-rules for each platform (for example "LinkedIn: 90-160 words, at most 3
-hashtags"). The agent follows this literally, so use numbers instead of
-adjectives. Mention what must stay out of the post body (links, emojis, prices).
-Write guidance for every platform you may want to publish on: the PLATFORMS
-environment variable decides which of them a run actually produces, so guidance
-for a platform that is currently switched off is harmless.
+How a package is written, for every platform: how many ideas per package, which
+angles to rotate between, how a post should open, and the image style. The agent
+follows this literally, so use numbers instead of adjectives. Mention what must
+stay out of the post body (links, emojis, prices). Platform-specific length and
+format rules belong under Platform guidance below — not here, because this
+section reaches the model on every run.
 -->
 
-## Social platforms
+## Platform guidance
 
 <!--
-Bullet list of the platforms this brand publishes on, one per line, using the
-supported names: LinkedIn, Facebook, Reddit. The PLATFORMS environment variable
-(comma separated, lowercase) decides which of them a run writes posts for; this
-list stays the brand-level record, and the platform guidance above reaches the
-agent either way.
+One subsection per platform, using the exact headings LinkedIn, Facebook and
+Reddit. Guidance here is only sent to the model when that platform is enabled for
+the run (the PLATFORMS environment variable), so write what you want for each
+platform without worrying about the others. An unsupported heading is rejected.
+Platforms you leave out simply carry no platform-specific rules.
+-->
+
+### LinkedIn
+
+<!--
+Length, structure and hashtag rules for LinkedIn, for example "90-160 words,
+hook line, 2-3 short paragraphs, at most 3 hashtags". Numbers beat adjectives.
+-->
+
+### Facebook
+
+<!--
+Length, structure and hashtag rules for Facebook.
+-->
+
+### Reddit
+
+<!--
+Length, structure and hashtag rules for Reddit, including the subreddit voice
+and anything a self-post should never contain.
 -->
 
 ## Language

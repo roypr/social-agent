@@ -3,7 +3,7 @@
  * run; the static rules live in the tool extension's sections.
  */
 
-import type { BrandProfile } from "./brand";
+import { renderBrandGuide, type BrandProfile } from "./brand";
 import { PLATFORMS, type Platform } from "./content";
 import { TIMEZONE } from "./schedule";
 
@@ -41,11 +41,11 @@ export function buildInstructions(input: InstructionInput): string {
 		`Local time: ${formatInTimezone(now)} (${TIMEZONE}). Today's date for citations: ${now.toISOString().slice(0, 10)}.`,
 		"",
 		"## Brand profile",
-		brand.markdown,
+		renderBrandGuide(brand, platforms),
 		"",
 		"## Platforms required this run",
 		platforms.join(", "),
-		"Write a post for each of these platforms and for no others. The brand profile above may also cover platforms that are not listed here: use its voice, audience and format guidance for the platforms listed here, and ignore the guidance that applies to platforms that are not listed.",
+		"Write a post for each of these platforms and for no others.",
 		"",
 		"## Recently published topics (do not repeat these angles)",
 		recentTopics.length > 0 ? recentTopics.map((topic) => `- ${topic}`).join("\n") : "- none yet",

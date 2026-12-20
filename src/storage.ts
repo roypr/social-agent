@@ -60,6 +60,11 @@ const SCHEMA = [
 		content TEXT NOT NULL,
 		updated_at INTEGER NOT NULL
 	)`,
+	`CREATE TABLE IF NOT EXISTS brand_platforms (
+		platform TEXT PRIMARY KEY,
+		content TEXT NOT NULL,
+		updated_at INTEGER NOT NULL
+	)`,
 	`CREATE TABLE IF NOT EXISTS runs (
 		id TEXT PRIMARY KEY,
 		slot_key TEXT NOT NULL UNIQUE,
@@ -139,6 +144,49 @@ export class Repository {
 			content,
 			now,
 		);
+	}
+
+	/** Platform guidance rows, keyed by platform name (see `brand_platforms`). */
+	getPlatformGuidance(): Record<string, { content: string; updatedAt: number }> {
+		const rows = [
+			...this.db.exec<{ platform: string; content: string; updated_at: number }>(
+				"SELECT platform, content, updated_at FROM brand_platforms ORDER BY platform",
+			),
+		];
+		return Object.fromEntries(rows.map((row) => [row.platform, { content: row.content, updatedAt: row.updated_at }]));
+	}
+
+	/** Inserts bundled defaults only where nothing is stored yet. */
+	seedPlatformGuidance(guidance: Record<string, string>, now = Date.now()): void {
+		for (const [platform, content] of Object.entries(guidance)) {
+			this.db.exec(
+				"INSERT INTO brand_platforms (platform, content, updated_at) VALUES (?, ?, ?) ON CONFLICT (platform) DO NOTHING",
+				platform,
+				content,
+				now,
+			);
+		}
+	}
+
+	setPlatformGuidance(platform: string, content: string, now = Date.now()): void {
+		this.db.exec(
+			"INSERT INTO brand_platforms (platform, content, updated_at) VALUES (?, ?, ?) ON CONFLICT (platform) DO UPDATE SET content = excluded.content, updated_at = excluded.updated_at",
+			platform,
+			content,
+			now,
+		);
+	}
+
+	clearPlatformGuidance(platform: string): void {
+		this.db.exec("DELETE FROM brand_platforms WHERE platform = ?", platform);
+	}
+
+	/** Replaces the whole set: platforms absent from `guidance` are removed. */
+	replacePlatformGuidance(guidance: Record<string, string>, now = Date.now()): void {
+		for (const platform of Object.keys(this.getPlatformGuidance())) {
+			if (!(platform in guidance)) this.clearPlatformGuidance(platform);
+		}
+		for (const [platform, content] of Object.entries(guidance)) this.setPlatformGuidance(platform, content, now);
 	}
 
 	/**

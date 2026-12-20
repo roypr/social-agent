@@ -2,7 +2,7 @@ import { env } from "cloudflare:workers";
 import { runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { loadConfig } from "../../src/config";
-import { parseBrandProfile } from "../../src/brand";
+import { parseBrandProfile, splitBrandMarkdown } from "../../src/brand";
 import { Repository, sqlAdapter } from "../../src/storage";
 import { createToolExtension, type ToolContext } from "../../src/tools/registry";
 import type { TrendItem } from "../../src/tools/trends";
@@ -27,8 +27,13 @@ Practical.
 ## Topics to avoid
 - Political commentary
 
-## Content platforms
-- LinkedIn
+## Platform guidance
+
+### LinkedIn
+90-160 words, at most 3 hashtags.
+
+### Reddit
+No hashtags, plain title.
 `;
 
 const ITEM = {
@@ -62,13 +67,15 @@ async function withContext<T>(callback: (context: ToolContext) => Promise<T>): P
 	return runInDurableObject(stub, async (_instance, state) => {
 		const repo = new Repository(sqlAdapter(state.storage.sql));
 		repo.init();
-		repo.seedBrand(BRAND);
+		const brand = splitBrandMarkdown(BRAND);
+		repo.seedBrand(brand.base);
+		repo.seedPlatformGuidance(brand.platformGuidance);
 		repo.recordContent("run_prev", [{ ...ITEM, topic: "AI billing at the store counter" }]);
 		const context: ToolContext = {
 			repo,
 			// The fixture brand publishes on LinkedIn only, so that is all a run asks for.
 			config: loadConfig({ MAX_PACKAGE_ITEMS: "2", PLATFORMS: "linkedin" }),
-			brand: parseBrandProfile(BRAND),
+			brand: parseBrandProfile(brand.base, brand.platformGuidance),
 			runId: "run_test",
 			now: () => Date.parse("2026-12-08T03:30:00Z"),
 			allowlist: new Set(),
@@ -94,6 +101,9 @@ describe("agent tools", () => {
 		await withContext(async (context) => {
 			const { text } = await call(createToolExtension(context), "get_brand_instructions", {});
 			expect(text).toContain("AI billing tools for retail stores");
+			// PLATFORMS is linkedin, so Reddit guidance is not part of the answer.
+			expect(text).toContain("90-160 words, at most 3 hashtags.");
+			expect(text).not.toContain("No hashtags, plain title.");
 		});
 	});
 
