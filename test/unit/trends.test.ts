@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { GOOGLE_TRENDS_INDIA_RSS } from "../../src/lib/rss";
 import { collectTrends, formatTrendsForPrompt, scoreTrend, selectTrends, type TrendItem } from "../../src/tools/trends";
 import type { TextFetcher } from "../../src/tools/trends";
 
@@ -33,7 +34,8 @@ describe("collectTrends", () => {
 
 	it("reports a failing feed without failing the collection", async () => {
 		const fetcher: TextFetcher = async (url) => {
-			if (url.includes("trends.google.com")) return { url, status: 200, contentType: "application/rss+xml", body: FEED };
+			// The built-in trends feed answers; the configured industry feed does not.
+			if (url === GOOGLE_TRENDS_INDIA_RSS) return { url, status: 200, contentType: "application/rss+xml", body: FEED };
 			throw new Error("connect timeout");
 		};
 		const collection = await collectTrends({ industryFeeds: ["https://broken.example.com/rss"], now: NOW, fetcher });
