@@ -25,7 +25,7 @@ Derived from [PLAN.md](./PLAN.md). Each task names its concrete deliverable.
 
 ## Phase 4 — Trend research
 - [x] T12 Dependency-free RSS/Atom parser (`src/lib/rss.ts`).
-- [x] T13 `search_trends` tool — Google Trends India + configurable industry feeds.
+- [x] T13 `search_trends` tool — built-in Google News feed for AI coverage + configurable industry feeds.
 - [x] T14 `fetch_source` tool — fetch, extract title/text, keep URL + publication date.
 
 ## Phase 5 — Content generation

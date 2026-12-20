@@ -16,7 +16,7 @@ export interface FeedEntry {
 	summary?: string;
 	/** Email delivery and the prompt both cite this. */
 	source: string;
-	/** Google Trends only: approximate search volume, e.g. "20K+". */
+	/** Approximate search volume from `ht:approx_traffic` (Google Trends RSS); absent in other feeds. */
 	traffic?: string;
 }
 
@@ -99,6 +99,3 @@ export function parseFeed(xml: string, sourceUrl: string): FeedEntry[] {
 	}
 	return entries;
 }
-
-/** Google Trends RSS is a normal RSS document; this only documents the source URL shape. */
-export const GOOGLE_TRENDS_INDIA_RSS = "https://news.google.com/rss/search?q=OpenAI+OR+meta+OR+anthropic+OR+Claude+OR+groq+OR+gemini+when:1d&hl=en-US&gl=US&ceid=US:en";

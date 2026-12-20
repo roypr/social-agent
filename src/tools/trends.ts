@@ -1,5 +1,6 @@
 /**
- * Trend discovery: Google Trends (India) RSS plus a small set of industry feeds.
+ * Trend discovery: a built-in Google News search feed for AI coverage plus the
+ * configured industry feeds.
  *
  * Collection and relevance filtering are separate: collection returns
  * traceable entries (URL, source, date), filtering removes entries the brand
@@ -7,7 +8,7 @@
  */
 
 import { fetchText } from "../lib/http";
-import { GOOGLE_TRENDS_INDIA_RSS, parseFeed, type FeedEntry } from "../lib/rss";
+import { parseFeed, type FeedEntry } from "../lib/rss";
 import { matchesAvoidedTopics } from "../brand";
 
 export interface TrendItem extends FeedEntry {
@@ -35,6 +36,15 @@ export type TextFetcher = (
 export const DEFAULT_MAX_AGE_DAYS = 10;
 
 /**
+ * The feed every collection starts from: a Google News RSS search for AI vendor
+ * coverage from the last day. `when:1d` is the freshness window and `hl`/`gl`/
+ * `ceid` pick the US English edition, so changing the query or locale here
+ * changes what the agent sees. It is an ordinary RSS 2.0 document.
+ */
+export const BUILT_IN_TRENDS_FEED_URL =
+	"https://news.google.com/rss/search?q=OpenAI+OR+meta+OR+anthropic+OR+Claude+OR+groq+OR+gemini+when:1d&hl=en-US&gl=US&ceid=US:en";
+
+/**
  * Fetches every configured feed. A failing feed is reported, not fatal: the run
  * can still produce content from the feeds that answered.
  */
@@ -43,10 +53,9 @@ export async function collectTrends(input: {
 	now?: number;
 	limitPerFeed?: number;
 	fetcher?: TextFetcher;
-	googleTrendsUrl?: string;
 }): Promise<TrendCollection> {
-	const { industryFeeds, now = Date.now(), limitPerFeed = 20, fetcher = fetchText, googleTrendsUrl = GOOGLE_TRENDS_INDIA_RSS } = input;
-	const feeds = [...new Set([googleTrendsUrl, ...industryFeeds.filter(Boolean)])];
+	const { industryFeeds, now = Date.now(), limitPerFeed = 20, fetcher = fetchText } = input;
+	const feeds = [...new Set([BUILT_IN_TRENDS_FEED_URL, ...industryFeeds.filter(Boolean)])];
 	const results = await Promise.all(
 		feeds.map(async (url): Promise<{ feed: FeedResult; items: TrendItem[] }> => {
 			try {

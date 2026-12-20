@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
-import { collectTrends, selectTrends } from "../../src/tools/trends";
+import { BUILT_IN_TRENDS_FEED_URL, collectTrends, selectTrends } from "../../src/tools/trends";
 import { fetchSource } from "../../src/tools/source";
 import { parseBrandProfile } from "../../src/brand";
 import { SAMPLE_BRAND } from "../fixtures/brand";
@@ -11,13 +11,13 @@ const brand = parseBrandProfile(SAMPLE_BRAND);
 describe.skipIf(!ENABLED)("live research sources", () => {
 	it("collects real feed entries with URLs and dates", async () => {
 		const collection = await collectTrends({ industryFeeds: ["https://techcrunch.com/feed/"], limitPerFeed: 10 });
-		const google = collection.feeds.find((feed) => feed.url.includes("trends.google.com"));
+		const builtIn = collection.feeds.find((feed) => feed.url === BUILT_IN_TRENDS_FEED_URL);
 		const industry = collection.feeds.find((feed) => feed.url.includes("techcrunch"));
 
-		// Google Trends rate-limits data-centre IPs; the industry feed must work.
+		// Google News can throttle data-centre IPs; the industry feed must work.
 		expect(industry?.error).toBeUndefined();
 		expect(industry?.entries).toBeGreaterThan(0);
-		console.log(`google trends: ${google?.entries ?? 0} entries, error: ${google?.error ?? "none"}`);
+		console.log(`built-in feed: ${builtIn?.entries ?? 0} entries, error: ${builtIn?.error ?? "none"}`);
 
 		expect(collection.items.length).toBeGreaterThan(0);
 		for (const entry of collection.items.slice(0, 5)) {

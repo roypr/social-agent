@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { GOOGLE_TRENDS_INDIA_RSS } from "../../src/lib/rss";
-import { collectTrends, formatTrendsForPrompt, scoreTrend, selectTrends, type TrendItem } from "../../src/tools/trends";
+import {
+	BUILT_IN_TRENDS_FEED_URL,
+	collectTrends,
+	formatTrendsForPrompt,
+	scoreTrend,
+	selectTrends,
+	type TrendItem,
+} from "../../src/tools/trends";
 import type { TextFetcher } from "../../src/tools/trends";
 
 const NOW = Date.parse("2026-12-08T03:30:00Z");
@@ -35,7 +41,7 @@ describe("collectTrends", () => {
 	it("reports a failing feed without failing the collection", async () => {
 		const fetcher: TextFetcher = async (url) => {
 			// The built-in trends feed answers; the configured industry feed does not.
-			if (url === GOOGLE_TRENDS_INDIA_RSS) return { url, status: 200, contentType: "application/rss+xml", body: FEED };
+			if (url === BUILT_IN_TRENDS_FEED_URL) return { url, status: 200, contentType: "application/rss+xml", body: FEED };
 			throw new Error("connect timeout");
 		};
 		const collection = await collectTrends({ industryFeeds: ["https://broken.example.com/rss"], now: NOW, fetcher });

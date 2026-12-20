@@ -20,8 +20,8 @@ The wider design is written up in [PLAN.md](./PLAN.md); extra notes live in [`do
 
 ## What it does
 
-- **Researches** Google Trends (India) and the configured RSS/Atom feeds, filtered by freshness, brand
-  relevance and the brand's avoided subjects.
+- **Researches** a built-in Google News feed for AI coverage plus the configured RSS/Atom feeds,
+  filtered by freshness, brand relevance and the brand's avoided subjects.
 - **Writes** 2–3 ideas per run, each with one angle and separate copy for every platform the `PLATFORMS`
   var enables (LinkedIn, Facebook, Reddit), instead of one post trimmed three ways.
 - **Reviews** its own package with a cheap model call that drops unsupported or repetitive items.
@@ -139,7 +139,7 @@ not code.
 | `HISTORY_DAYS` | `14` | How far back repetition is checked |
 | `MAX_PACKAGE_ITEMS` | `3` | Upper bound on ideas per package |
 | `PLATFORMS` | `linkedin,facebook,reddit` | Platforms a run writes posts for; must be supported names (`linkedin`, `facebook`, `reddit`). Only the platform guidance for these platforms reaches the model |
-| `INDUSTRY_FEEDS` | two tech/retail feeds | Comma-separated RSS/Atom feeds searched every run |
+| `INDUSTRY_FEEDS` | two tech/retail feeds | Comma-separated RSS/Atom feeds searched every run, on top of the built-in Google News feed (`BUILT_IN_TRENDS_FEED_URL` in `src/tools/trends.ts`) |
 | `PUBLIC_BASE_URL` | unset | Absolute base for media links; set it to the worker URL |
 | `MEDIA_DRIVER` | unset (auto) | `r2`, `s3`, `none` |
 | `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_FORCE_PATH_STYLE` | — | Required when `MEDIA_DRIVER=s3` |
