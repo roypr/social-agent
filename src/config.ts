@@ -6,6 +6,7 @@
 
 import type { SocialAgent } from "./agent";
 import { isPlatform, PLATFORMS, type Platform } from "./content";
+import { BUILT_IN_TRENDS_FEED_URL } from "./tools/trends";
 
 export interface Env {
 	/** Durable Object namespace holding the single persistent agent. */
@@ -61,6 +62,11 @@ export interface Env {
 	 */
 	PLATFORMS?: string;
 	INDUSTRY_FEEDS?: string;
+	/**
+	 * Feed every trend collection starts from. Defaults to the built-in Google News
+	 * search (`BUILT_IN_TRENDS_FEED_URL` in tools/trends.ts) when unset or blank.
+	 */
+	TRENDS_FEED_URL?: string;
 	PUBLIC_BASE_URL?: string;
 }
 
@@ -81,6 +87,8 @@ export interface AppConfig {
 	/** Platforms every content item must contain a post for (see PLATFORMS in the env). */
 	platforms: Platform[];
 	industryFeeds: string[];
+	/** Feed every trend collection starts from (see TRENDS_FEED_URL in the env). */
+	trendsFeedUrl: string;
 	publicBaseUrl: string;
 }
 
@@ -139,6 +147,7 @@ export function loadConfig(env: Partial<Env>): AppConfig {
 		maxPackageItems: positiveInt(env.MAX_PACKAGE_ITEMS, DEFAULTS.maxPackageItems),
 		platforms: parsePlatforms(env.PLATFORMS),
 		industryFeeds: csv(env.INDUSTRY_FEEDS),
+		trendsFeedUrl: env.TRENDS_FEED_URL?.trim() || BUILT_IN_TRENDS_FEED_URL,
 		publicBaseUrl: (env.PUBLIC_BASE_URL ?? "").trim().replace(/\/+$/, ""),
 	};
 }

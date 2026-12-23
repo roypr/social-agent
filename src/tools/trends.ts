@@ -36,10 +36,13 @@ export type TextFetcher = (
 export const DEFAULT_MAX_AGE_DAYS = 10;
 
 /**
- * The feed every collection starts from: a Google News RSS search for AI vendor
- * coverage from the last day. `when:1d` is the freshness window and `hl`/`gl`/
- * `ceid` pick the US English edition, so changing the query or locale here
- * changes what the agent sees. It is an ordinary RSS 2.0 document.
+ * Default for the feed every collection starts from: a Google News RSS search for
+ * AI vendor coverage from the last day. `when:1d` is the freshness window and
+ * `hl`/`gl`/`ceid` pick the US English edition, so changing the query or locale
+ * here changes what the agent sees. It is an ordinary RSS 2.0 document.
+ *
+ * Override it per deployment with the `TRENDS_FEED_URL` var (see README) instead
+ * of editing this default.
  */
 export const BUILT_IN_TRENDS_FEED_URL =
 	"https://news.google.com/rss/search?q=OpenAI+OR+meta+OR+anthropic+OR+Claude+OR+groq+OR+gemini+when:1d&hl=en-US&gl=US&ceid=US:en";
@@ -50,12 +53,20 @@ export const BUILT_IN_TRENDS_FEED_URL =
  */
 export async function collectTrends(input: {
 	industryFeeds: string[];
+	/** Feed the collection starts from; falls back to the built-in search when unset or blank. */
+	primaryFeedUrl?: string;
 	now?: number;
 	limitPerFeed?: number;
 	fetcher?: TextFetcher;
 }): Promise<TrendCollection> {
-	const { industryFeeds, now = Date.now(), limitPerFeed = 20, fetcher = fetchText } = input;
-	const feeds = [...new Set([BUILT_IN_TRENDS_FEED_URL, ...industryFeeds.filter(Boolean)])];
+	const {
+		industryFeeds,
+		primaryFeedUrl,
+		now = Date.now(),
+		limitPerFeed = 20,
+		fetcher = fetchText,
+	} = input;
+	const feeds = [...new Set([primaryFeedUrl?.trim() || BUILT_IN_TRENDS_FEED_URL, ...industryFeeds.filter(Boolean)])];
 	const results = await Promise.all(
 		feeds.map(async (url): Promise<{ feed: FeedResult; items: TrendItem[] }> => {
 			try {

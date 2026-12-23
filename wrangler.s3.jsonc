@@ -43,6 +43,9 @@
 		// Platforms a run writes posts for, comma separated: linkedin, facebook, reddit.
 		"PLATFORMS": "facebook,reddit",
 		"INDUSTRY_FEEDS": "https://techcrunch.com/feed/,https://www.techmeme.com/feed.xml",
+		// Feed every trend collection starts from. Uncomment and edit to search another topic,
+		// locale or freshness window; the value below is the built-in default in src/tools/trends.ts.
+		// "TRENDS_FEED_URL": "https://news.google.com/rss/search?q=OpenAI+OR+meta+OR+anthropic+OR+Claude+OR+groq+OR+gemini+when:1d&hl=en-US&gl=US&ceid=US:en",
 		"PUBLIC_BASE_URL": "https://social-agent.siphon-social-agent.workers.dev",
 		// Object storage: S3-compatible. Secrets (S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY,
 		// S3_SESSION_TOKEN) are set with `wrangler secret put`, never here.

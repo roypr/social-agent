@@ -28,4 +28,6 @@ ADMIN_TOKEN=change-me-to-a-long-random-string
 # Optional overrides of the defaults in wrangler.jsonc `vars`.
 # TEXT_MODEL=anthropic/claude-sonnet-5
 # INDUSTRY_FEEDS=https://example.com/feed.xml,https://example.org/rss
+# Feed every trend collection starts from; defaults to the built-in Google News search.
+# TRENDS_FEED_URL=https://news.google.com/rss/search?q=retail+AI+when:7d&hl=en-GB&gl=GB&ceid=GB:en
 # PUBLIC_BASE_URL=https://social-agent.example.workers.dev

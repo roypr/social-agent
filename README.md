@@ -35,8 +35,9 @@ in the repository settings, since adding it to the README does not set the Open 
 
 ## What it does
 
-- **Researches** a built-in Google News feed for AI coverage plus the configured RSS/Atom feeds,
-  filtered by freshness, brand relevance and the brand's avoided subjects.
+- **Researches** a primary news feed (a Google News search by default, replaceable with the
+  `TRENDS_FEED_URL` var) plus the configured RSS/Atom feeds, filtered by freshness, brand relevance
+  and the brand's avoided subjects.
 - **Writes** 2–3 ideas per run, each with one angle and separate copy for every platform the `PLATFORMS`
   var enables (LinkedIn, Facebook, Reddit), instead of one post trimmed three ways.
 - **Reviews** its own package with a cheap model call that drops unsupported or repetitive items.
@@ -188,10 +189,46 @@ not code.
 | `HISTORY_DAYS` | `14` | How far back repetition is checked |
 | `MAX_PACKAGE_ITEMS` | `3` | Upper bound on ideas per package |
 | `PLATFORMS` | `linkedin,facebook,reddit` | Platforms a run writes posts for; must be supported names (`linkedin`, `facebook`, `reddit`). Only the platform guidance for these platforms reaches the model |
-| `INDUSTRY_FEEDS` | two tech/retail feeds | Comma-separated RSS/Atom feeds searched every run, on top of the built-in Google News feed (`BUILT_IN_TRENDS_FEED_URL` in `src/tools/trends.ts`) |
+| `INDUSTRY_FEEDS` | two tech/retail feeds | Comma-separated RSS/Atom feeds searched every run, on top of the primary trend feed (`TRENDS_FEED_URL`) |
+| `TRENDS_FEED_URL` | built-in Google News AI search | Single feed URL every trend collection starts from; see [Changing the trend feed](#changing-the-trend-feed) |
 | `PUBLIC_BASE_URL` | example workers.dev URL | Absolute base for media links; replace with your own worker URL |
 | `MEDIA_DRIVER` | unset (auto) | `r2`, `s3`, `none` |
 | `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_FORCE_PATH_STYLE` | — | Required when `MEDIA_DRIVER=s3` |
+
+### Changing the trend feed
+
+Every trend collection starts from one primary feed: by default a Google News RSS search for AI
+vendor coverage from the last day. `TRENDS_FEED_URL` replaces that feed per deployment. It is an
+ordinary `vars` entry, not a secret, and it always wins over the built-in default; leave it unset or
+blank and the default in `src/tools/trends.ts` (`BUILT_IN_TRENDS_FEED_URL`) applies. Nothing in the
+source has to change.
+
+The URL is a Google News RSS search:
+
+| Part | Meaning | Examples |
+|---|---|---|
+| `q` | Search terms; `+` stands for a space, `OR` for alternatives | `q=payments+OR+billing+when:2d` |
+| `when:1d` | Freshness window inside the query (hours or days) | `when:1d`, `when:7d` |
+| `hl` | Interface language | `en-US`, `en-GB`, `de` |
+| `gl` | Country | `US`, `GB`, `DE` |
+| `ceid` | Country and language edition | `US:en`, `GB:en`, `DE:de` |
+
+Uncomment `TRENDS_FEED_URL` in the `wrangler*.jsonc` file you deploy with and edit it. For a German
+retail brand looking at the last three days:
+
+```jsonc
+// in the "vars" block of wrangler.jsonc
+"TRENDS_FEED_URL": "https://news.google.com/rss/search?q=ladenkasse+OR+kassensystem+when:3d&hl=de&gl=DE&ceid=DE:de"
+```
+
+Any other RSS 2.0 or Atom URL works too — a publication's own feed, a different search provider.
+`INDUSTRY_FEEDS` adds extra feeds on top of this one rather than replacing it, so a single URL here
+plus your industry feeds is the normal setup. For local runs put the same line in `.dev.vars`
+(`.dev.vars.example` has a commented example), then `npm run dev`. For production redeploy:
+`npx wrangler deploy` or `npx wrangler deploy -c wrangler.s3.jsonc`.
+
+To check a query before deploying, open the URL in a browser: it is a plain RSS document, and its
+`<item>` entries are what the agent sees. If it returns nothing, widen `when:` or simplify `q`.
 
 ## AI API costs
 

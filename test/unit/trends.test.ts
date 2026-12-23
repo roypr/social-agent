@@ -48,6 +48,32 @@ describe("collectTrends", () => {
 		expect(collection.items).toHaveLength(3);
 		expect(collection.feeds.find((feed) => feed.url.includes("broken"))?.error).toContain("timeout");
 	});
+
+	it("starts from the configured primary feed instead of the built-in one", async () => {
+		const requested: string[] = [];
+		const fetcher: TextFetcher = async (url) => {
+			requested.push(url);
+			return { url, status: 200, contentType: "application/rss+xml", body: FEED };
+		};
+		const collection = await collectTrends({
+			industryFeeds: [],
+			primaryFeedUrl: "https://news.example.com/custom-search",
+			now: NOW,
+			fetcher,
+		});
+		expect(requested).toEqual(["https://news.example.com/custom-search"]);
+		expect(collection.feeds.map((feed) => feed.url)).toEqual(["https://news.example.com/custom-search"]);
+	});
+
+	it("falls back to the built-in feed when the primary feed is blank", async () => {
+		const collection = await collectTrends({
+			industryFeeds: [],
+			primaryFeedUrl: "   ",
+			now: NOW,
+			fetcher: async (url) => ({ url, status: 200, contentType: "application/rss+xml", body: FEED }),
+		});
+		expect(collection.feeds.map((feed) => feed.url)).toEqual([BUILT_IN_TRENDS_FEED_URL]);
+	});
 });
 
 describe("selectTrends (deterministic relevance)", () => {
