@@ -1,12 +1,14 @@
 # Scheduled AI social media content agent
 
+![Social media content agent preview](./results/img/thumb.jpg)
+
 A persistent AI agent on [Cloudflare Workers](https://workers.cloudflare.com/) that researches current
 industry news twice a day, writes platform-specific social posts, generates a matching illustration and
 emails the finished package for manual review. It never publishes to social media.
 
 You give it a brand profile in Markdown and a list of news feeds; it returns drafts you can edit and
-post yourself. Every factual claim in a package has to be traceable to a fetched source, and repeated
-angles are filtered out against the last two weeks of history.
+post yourself. It asks the model to support claims with fetched sources and filters repeated angles
+against recent history; review the results before publishing.
 
 - **Two runs a day:** 09:00 and 17:00 IST (`30 3 * * *` and `30 11 * * *` UTC cron)
 - **Runtime:** Workers + Durable Object (`SocialAgent`, SQLite storage), Agents SDK `Lifecycle`,
@@ -18,6 +20,19 @@ angles are filtered out against the last two weeks of history.
 
 The wider design is written up in [PLAN.md](./PLAN.md); extra notes live in [`docs/`](./docs).
 
+## Example output
+
+These are actual generated email packages, including platform-specific drafts, sources and images:
+
+- [December 22, 2026 — evening](./results/email/2016-12-22-evening.html)
+- [December 23, 2026 — morning](./results/email/2026-12-23-morning.html)
+
+GitHub may show the HTML source rather than render the email. To see it as an email, clone or download
+the repository and open either HTML file in a browser, keeping the `results/email` and `results/img`
+directories together. The embedded images are local; the original signed download links may expire.
+The preview image above is also available for the repository's GitHub social preview; it must be set
+in the repository settings, since adding it to the README does not set the Open Graph image.
+
 ## What it does
 
 - **Researches** a built-in Google News feed for AI coverage plus the configured RSS/Atom feeds,
@@ -25,10 +40,10 @@ The wider design is written up in [PLAN.md](./PLAN.md); extra notes live in [`do
 - **Writes** 2–3 ideas per run, each with one angle and separate copy for every platform the `PLATFORMS`
   var enables (LinkedIn, Facebook, Reddit), instead of one post trimmed three ways.
 - **Reviews** its own package with a cheap model call that drops unsupported or repetitive items.
-- **Illustrates** the strongest item with an image model; the image is stored privately and linked
-  from the email behind an HMAC signature that expires.
+- **Illustrates** ideas with an image model; images are stored privately and linked
+  from the email behind signatures that expire.
 - **Delivers** an HTML and plain-text email with the posts, sources and images for manual review.
-- **Remembers** what it published (SQLite in the Durable Object) and refuses to repeat an angle inside
+- **Remembers** recent content (SQLite in the Durable Object) and filters repeated angles within
   `HISTORY_DAYS`.
 - **Runs once per slot.** `runs.slot_key` is unique, so a duplicated cron event or a retried run can
   never produce the same package twice.
@@ -94,20 +109,54 @@ leaves it alone if it does not.
 that does not overwrite an existing profile — use `PUT /brand` (or wipe the Durable Object) to update a
 running agent.
 
-## Requirements
+## Prerequisites
 
-- Node.js 20+ and a Cloudflare account with Workers and Durable Objects available
-- An [OpenRouter](https://openrouter.ai/) API key for the text and image models
-- An SMTP submission account (port 587 with STARTTLS expected)
-- Optionally a bucket for images: the native R2 binding, or any S3-compatible endpoint
+- Node.js **22.12+** (use Node 22 LTS or 24 LTS) and npm
+- A Cloudflare account with Workers and SQLite-backed Durable Objects for deployment; an R2 bucket or
+  an S3-compatible bucket is needed for generated images. The no-storage demo skips images.
+- An [OpenRouter](https://openrouter.ai/) API key, sufficient credit and access to the chosen models
+- An SMTP submission account and a recipient mailbox (port 587 with STARTTLS expected)
+- A brand profile and relevant RSS/Atom feeds; internet access is required for live runs
 
-## Setup
+## Quick setup
 
-```sh
-npm install
-cp .dev.vars.example .dev.vars      # then fill in the secrets
-npm run dev
-```
+1. Install dependencies and create local secrets:
+
+   ```sh
+   npm install
+   cp .dev.vars.example .dev.vars
+   ```
+
+2. Fill in `.dev.vars` using the table below. Use your own OpenRouter and SMTP credentials, recipient,
+   and two different random secrets. Never commit `.dev.vars`. To receive working local image links,
+   set `PUBLIC_BASE_URL=http://127.0.0.1:8787` in `.dev.vars`.
+3. Fill in [`brand.md`](./brand.md) before the first run. Review the models, platforms and feeds in
+   `wrangler.jsonc`; the checked-in `PUBLIC_BASE_URL` is an example deployment, not your worker URL.
+   See [configuration](#configuration) and [brand setup](#configure-your-brand).
+4. Start the local worker and request its health endpoint:
+
+   ```sh
+   npm run dev
+   # In another terminal:
+   curl http://127.0.0.1:8787/health
+   ```
+
+5. To run immediately, send an authenticated request (replace the placeholder with your `.dev.vars`
+   token in your shell). This calls live services, incurs API charges and sends a real email:
+
+   ```sh
+   export ADMIN_TOKEN='your-admin-token'
+   curl -X POST http://127.0.0.1:8787/run \
+     -H "Authorization: Bearer $ADMIN_TOKEN" \
+     -H 'Content-Type: application/json' \
+     -d '{"slot":"morning"}'
+   ```
+
+   Check the recipient's inbox and `GET /status` with the same bearer token. A completed slot is not
+   run again for the same day; see [HTTP surface](#http-surface). Local media links require the local
+   worker to be running. For production, follow [Deploy](#deploy).
+
+### Local secrets
 
 `.dev.vars` needs:
 
@@ -140,9 +189,29 @@ not code.
 | `MAX_PACKAGE_ITEMS` | `3` | Upper bound on ideas per package |
 | `PLATFORMS` | `linkedin,facebook,reddit` | Platforms a run writes posts for; must be supported names (`linkedin`, `facebook`, `reddit`). Only the platform guidance for these platforms reaches the model |
 | `INDUSTRY_FEEDS` | two tech/retail feeds | Comma-separated RSS/Atom feeds searched every run, on top of the built-in Google News feed (`BUILT_IN_TRENDS_FEED_URL` in `src/tools/trends.ts`) |
-| `PUBLIC_BASE_URL` | unset | Absolute base for media links; set it to the worker URL |
+| `PUBLIC_BASE_URL` | example workers.dev URL | Absolute base for media links; replace with your own worker URL |
 | `MEDIA_DRIVER` | unset (auto) | `r2`, `s3`, `none` |
 | `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_FORCE_PATH_STYLE` | — | Required when `MEDIA_DRIVER=s3` |
+
+## AI API costs
+
+An OpenRouter activity export from December 21–23, 2026 shows the following actual charges for
+four scheduled-time clusters of requests. These used different models from the defaults above; they
+are an example, not a price guarantee. Amounts are in USD and use the export's `cost_total` values.
+
+| Model | Requests | Total | Average per cluster |
+|---|---:|---:|---:|
+| `openai/gpt-6.1-terra-20261026` (text) | 16 | $0.08150 | $0.02038 |
+| `openai/gpt-6-luna-20260922` (text) | 4 | $0.00102 | $0.00026 |
+| `bytedance-seed/seedream-5-5-20261112` (images) | 8 | $0.28000 | $0.07000 |
+| **Total** | **28** | **$0.36253** | **$0.09063** |
+
+Each cluster included two image requests at $0.035 each. Individual cluster totals ranged from
+about $0.0896 to $0.0922. At the observed average and two similar runs per day, the estimated AI
+cost is **about $5.44 for 30 days**. This is a projection from a small sample, not a monthly bill;
+model choice, token usage, caching, image count, retries, and provider prices can change the cost.
+It excludes hosting, storage, email, and other non-OpenRouter charges. Image spend is not included
+in the project's `costUsd` run log or `/status`; check OpenRouter for the full AI spend.
 
 ## Media storage
 
@@ -185,28 +254,32 @@ while the Durable Object keeps its SQLite history:
 | `wrangler.s3.jsonc` | S3-compatible bucket | R2 is unavailable, or images should live elsewhere; fill in `S3_*` for your provider |
 | `wrangler.demo.jsonc` | none (`MEDIA_DRIVER=none`) | Trying the agent without any media storage |
 
+For the default R2 configuration, sign in, create the configured bucket, set **each** production secret
+from the [local secrets table](#local-secrets), and deploy. Wrangler prompts for each value:
+
 ```sh
-npx wrangler secret put OPENROUTER_API_KEY      # repeat for every secret in the table above
+npx wrangler login
+npx wrangler r2 bucket create social-agent-media
+npx wrangler secret put OPENROUTER_API_KEY
 npx wrangler secret put SMTP_HOST
-npx wrangler deploy                             # add -c wrangler.s3.jsonc for the S3 variant
+npx wrangler secret put SMTP_PORT
+npx wrangler secret put SMTP_USERNAME
+npx wrangler secret put SMTP_PASSWORD
+npx wrangler secret put SMTP_FROM
+npx wrangler secret put SMTP_TO
+npx wrangler secret put DOWNLOAD_SIGNING_SECRET
+npx wrangler secret put ADMIN_TOKEN
+npx wrangler deploy
 ```
 
-Set `PUBLIC_BASE_URL` in the config before the first deploy so media links in the email are absolute,
-and create the R2 bucket (`social-agent-media` by default) or the S3 bucket first. `/run`, `/brand` and
-`/status` stay disabled until `ADMIN_TOKEN` is set: the auth gate fails closed instead of staying open.
+Replace the example `PUBLIC_BASE_URL` in the chosen config with your own worker URL before deploying,
+so email links are absolute. For S3, configure the endpoint and bucket, add its credential secrets,
+and use `-c wrangler.s3.jsonc` for secret and deploy commands. For the no-image demo, use
+`-c wrangler.demo.jsonc` instead. `/run`, `/brand` and `/status` stay disabled until `ADMIN_TOKEN` is
+set: the auth gate fails closed instead of staying open.
 
-### Local development
-
-```sh
-npm run dev
-# ADMIN_TOKEN lives in .dev.vars; send it as a bearer token:
-curl -X POST localhost:8787/run \
-  -H 'content-type: application/json' \
-  -H "authorization: Bearer $ADMIN_TOKEN" \
-  -d '{"slot":"morning"}'
-```
-
-The Durable Object starts on first request and registers both schedules.
+The Durable Object starts on first request and registers both schedules. For local development and a
+manual run, see [Quick setup](#quick-setup).
 
 ## Repository layout
 
@@ -247,21 +320,46 @@ token.
 
 ## Testing
 
+### Offline checks
+
 ```sh
-npm test              # unit + integration, offline and deterministic
+npm test                    # unit + integration
 npm run test:unit
 npm run test:integration
-npm run test:all      # also runs the live suite (spends a few cents and sends a real email)
-npm run test:e2e      # live only: OpenRouter text/image, SMTP, RSS, full agent run
 npm run typecheck
 ```
 
-Unit and integration tests run inside the Workers runtime (`@cloudflare/vitest-plugin`) so they exercise
-the real Durable Object SQLite, R2 and worker routing. The offline suite replaces the secrets with values
-that fail fast (`OFFLINE_BINDINGS` in `vitest.config.ts`), so a test can never reach a paid API or a
-mailbox. The e2e suite uses the real secrets from `.dev.vars` and sends a real email (to `SMTP_TO`) from
-the full-agent test; its media links are signed for a throwaway `http://127.0.0.1:8787` instance, so a
-test email never carries a link that looks live.
+Unit and integration tests run inside the Workers runtime (`@cloudflare/vitest-plugin`) and exercise
+Durable Object SQLite, R2 and worker routing. They use placeholder secrets rather than real service
+credentials.
+
+### Live end-to-end tests
+
+1. Complete [Quick setup](#quick-setup), including `.dev.vars`, brand profile, funded OpenRouter key,
+   working SMTP account and recipient. Review the configured models and storage driver. The default
+   test configuration uses a local Workers test runtime with an R2 binding; S3 configuration can reach
+   an external bucket.
+2. Run the suite:
+
+   ```sh
+   npm run test:e2e
+   # Or run offline and live suites together:
+   npm run test:all
+   ```
+
+   The runner enables `RUN_E2E=1` automatically; no separate environment variable is needed. To use
+   the S3 configuration in a POSIX shell, run `WRANGLER_CONFIG=wrangler.s3.jsonc npm run test:e2e`
+   after configuring its settings and credentials. The storage test requires a configured store, so
+   the no-storage demo configuration is not suitable for the full suite.
+3. Inspect the test output and the configured `SMTP_TO` inbox. The SMTP test sends a real check email,
+   and the full-agent test sends a real content package. Tests call live RSS and OpenRouter, may incur
+   charges, and can write to the configured storage; use test credentials, a test mailbox and a test
+   bucket. The image test may be skipped for insufficient credit or regional restrictions, and the
+   full-agent test can pass with an image failure reported in its notes.
+
+The test worker is a throwaway instance and email media links use `http://127.0.0.1:8787`; those links
+are not production links and may not work after the test ends. External service availability, credits,
+model access and SMTP delivery can all affect the live suite.
 
 What the suites cover, mapped to the plan's testing guide:
 
@@ -302,13 +400,26 @@ What the suites cover, mapped to the plan's testing guide:
 
 ## Known limitations
 
+- **Human review is essential.** AI-generated claims, summaries, images and relevance can be wrong;
+  source checks and the review pass are not a guarantee of accuracy or compliance.
+- **No publishing.** The agent drafts and emails content; posting stays manual, and it cannot know
+  whether you actually published a draft.
+- **Limited platforms and schedule.** Platform guidance supports LinkedIn, Facebook and Reddit. The
+  two scheduled slots are fixed at 09:00 and 17:00 IST (configured as UTC cron expressions).
+- **External services can fail or cost money.** Live runs depend on feeds, OpenRouter, SMTP and,
+  when enabled, object storage. Model access, regional availability, rate limits and costs can change.
+- **Existing brand profiles persist.** Editing `brand.md` does not update an already-seeded Durable
+  Object; use `PUT /brand` or reset it as described in [brand setup](#configure-your-brand).
+- **No images in the no-storage demo.** Failed image generation or upload is reported in the package;
+  it does not necessarily fail the whole run.
 - **Image spend is not in `costUsd`.** `/status` and the run log sum text tokens only; image
   generations are billed separately by the provider, so check the OpenRouter balance occasionally
   rather than relying on the per-run figure.
-- **The image models are tried in order** (primary, then the two fallbacks), so a regional block or a
-  402 on one model only costs a note in the run log.
+- **Image model availability varies.** The primary model and fallbacks can fail because of regional
+  restrictions, insufficient credit or provider errors; check package notes and logs.
 - **Media links expire after 7 days** (`DOWNLOAD_SIGNING_SECRET`), but the objects themselves keep
   living; add a lifecycle rule on the bucket if generated media should not accumulate.
-- **Cron in the Scheduler is UTC.** The 09:00 and 17:00 IST schedules are converted in
-  `src/schedule.ts` and covered by tests.
-- **No publishing.** The agent only drafts and emails; posting stays manual by design.
+
+## License
+
+This project is licensed under the [MIT License](./LICENSE).
