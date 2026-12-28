@@ -5,7 +5,7 @@
 
 import { z } from "zod";
 
-export const PLATFORMS = ["linkedin", "facebook", "reddit"] as const;
+export const PLATFORMS = ["linkedin", "facebook", "reddit", "twitter"] as const;
 export type Platform = (typeof PLATFORMS)[number];
 
 /** Narrowing guard for platform names coming from config or from model output. */
@@ -42,6 +42,7 @@ export const contentItemSchema = z.object({
 			linkedin: platformPost.optional(),
 			facebook: platformPost.optional(),
 			reddit: platformPost.optional(),
+			twitter: platformPost.optional(),
 		})
 		.refine((value) => Object.values(value).some(Boolean), "at least one platform post is required"),
 	image_prompt: z.string().trim().min(20).max(800),

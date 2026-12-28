@@ -48,6 +48,7 @@ const PLATFORM_HEADINGS: Record<Platform, string> = {
 	linkedin: "LinkedIn",
 	facebook: "Facebook",
 	reddit: "Reddit",
+	twitter: "Twitter"
 };
 
 const STOP_WORDS = new Set([

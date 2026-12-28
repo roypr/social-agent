@@ -38,12 +38,14 @@ const PLATFORM_LABELS: Record<Platform, string> = {
 	linkedin: "LinkedIn",
 	facebook: "Facebook",
 	reddit: "Reddit",
+	twitter : "Twitter"
 };
 
 const PLATFORM_COLORS: Record<Platform, string> = {
 	linkedin: "#0a66c2",
 	facebook: "#1877f2",
 	reddit: "#ff4500",
+	twitter: "#D9EC30"
 };
 
 export function escapeHtml(value: string): string {
