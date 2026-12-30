@@ -127,6 +127,12 @@ describe("runContentPipeline", () => {
 			const mediaLinks = [...new Map(matches.map((match) => [match[1], match])).values()];
 			expect(mediaLinks).toHaveLength(2);
 
+			// Every idea carries a signed feedback link pointing at its own index.
+			const feedbackLinks = [...sent[0].html.matchAll(/https:\/\/agent\.example\.workers\.dev\/feedback\?run=[^"&]+&amp;item=(\d)&amp;exp=\d+&amp;sig=[A-Za-z0-9_-]+/g)];
+			// Each idea renders both verdicts, so the indexes come in pairs.
+			expect(feedbackLinks.map((match) => match[1])).toEqual(["0", "0", "1", "1"]);
+			expect(sent[0].text).toContain("/feedback?run=");
+
 			// The linked objects really exist in the private bucket: one direct
 			// R2 read (proves the bytes landed in the binding) and one through the
 			// adapter (proves the surfaced metadata round-trips).

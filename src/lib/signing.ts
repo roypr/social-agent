@@ -21,6 +21,26 @@ function payloadFor(key: string, expiresAt: number): string {
 	return `${key}:${expiresAt}`;
 }
 
+/**
+ * Feedback links are minted in the same secret but a different payload shape.
+ * The `fb1|` prefix keeps the two domains apart: a media payload is
+ * `<key>:<exp>` and stored keys are slugified, so they can never contain `|`.
+ */
+function feedbackPayloadFor(runId: string, itemIndex: number, expiresAt: number): string {
+	return `fb1|${runId}|${itemIndex}|${expiresAt}`;
+}
+
+/** Constant-time-ish comparison of two base64url signatures. */
+function signaturesMatch(expected: string, presented: string): boolean {
+	if (expected.length !== presented.length) return false;
+	let diff = 0;
+	for (let i = 0; i < expected.length; i++) diff |= expected.charCodeAt(i) ^ presented.charCodeAt(i);
+	return diff === 0;
+}
+
+/** An inbox note is still useful weeks later, so feedback links outlive media links. */
+export const FEEDBACK_TTL_SECONDS = 30 * 24 * 60 * 60;
+
 export interface SignedMediaUrl {
 	url: string;
 	expiresAt: number;
@@ -59,8 +79,47 @@ export async function verifyMediaSignature(params: {
 	const { key, expiresAt, signature, secret, now = Date.now() } = params;
 	if (!Number.isFinite(expiresAt) || expiresAt * 1000 < now) return false;
 	const expected = await hmac(secret, payloadFor(key, expiresAt));
-	if (expected.length !== signature.length) return false;
-	let diff = 0;
-	for (let i = 0; i < expected.length; i++) diff |= expected.charCodeAt(i) ^ signature.charCodeAt(i);
-	return diff === 0;
+	return signaturesMatch(expected, signature);
+}
+
+export interface SignedFeedbackUrl {
+	url: string;
+	expiresAt: number;
+}
+
+/**
+ * Builds `/feedback?run=<runId>&item=<index>&exp=<unix seconds>&sig=<hmac>` for
+ * one idea of a delivered package. The link only authorises reading a form and
+ * posting feedback for that idea; it cannot be replayed as a media signature.
+ */
+export async function signFeedbackUrl(params: {
+	runId: string;
+	itemIndex: number;
+	verdict?: "good" | "bad";
+	secret: string;
+	baseUrl?: string;
+	ttlSeconds?: number;
+	now?: number;
+}): Promise<SignedFeedbackUrl> {
+	const { runId, itemIndex, verdict, secret, baseUrl = "", ttlSeconds = FEEDBACK_TTL_SECONDS, now = Date.now() } = params;
+	const expiresAt = Math.floor(now / 1000) + ttlSeconds;
+	const signature = await hmac(secret, feedbackPayloadFor(runId, itemIndex, expiresAt));
+	const query = new URLSearchParams({ run: runId, item: String(itemIndex), exp: String(expiresAt), sig: signature });
+	// `v` is only a form prefill: it is not signed and is validated on submit.
+	if (verdict) query.set("v", verdict);
+	return { url: `${baseUrl}/feedback?${query.toString()}`, expiresAt };
+}
+
+export async function verifyFeedbackSignature(params: {
+	runId: string;
+	itemIndex: number;
+	expiresAt: number;
+	signature: string;
+	secret: string;
+	now?: number;
+}): Promise<boolean> {
+	const { runId, itemIndex, expiresAt, signature, secret, now = Date.now() } = params;
+	if (!Number.isFinite(expiresAt) || expiresAt * 1000 < now) return false;
+	const expected = await hmac(secret, feedbackPayloadFor(runId, itemIndex, expiresAt));
+	return signaturesMatch(expected, signature);
 }

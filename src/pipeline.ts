@@ -14,10 +14,18 @@ import { findRepetitiveTopics, PLATFORMS, type ContentItem, type ContentPackage 
 import { renderEmail, platformLabel, type EmailItem, type EmailPlatformPost } from "./email/template";
 import type { ObjectStore } from "./lib/objects";
 import { completeText, generateImage, getTextModel, type GeneratedImage } from "./lib/models";
-import { signMediaUrl } from "./lib/signing";
+import { signFeedbackUrl, signMediaUrl } from "./lib/signing";
 import { sendSmtpEmail, type SendResult } from "./lib/smtp";
 import type { Repository, RunStats } from "./storage";
-import { buildInstructions, buildRunPrompt } from "./prompt";
+import {
+	buildInstructions,
+	buildRunPrompt,
+	feedbackSection,
+	formatRecentTopic,
+	type RecentTopicContext,
+	type RecentTopicInput,
+} from "./prompt";
+import type { FeedbackRecord } from "./feedback";
 import type { ToolCallRecord, ToolContext } from "./tools/registry";
 
 export interface AgentRunInput {
@@ -137,20 +145,28 @@ export function slugify(value: string, maxLength = 48): string {
 export async function reviewPackage(
 	models: MutableModels,
 	modelId: string,
-	input: { package: ContentPackage; brand: BrandProfile; recentTopics: string[] },
+	input: {
+		package: ContentPackage;
+		brand: BrandProfile;
+		recentTopics: RecentTopicInput[];
+		/** Owner corrections the reviewer must hold the package to, same as the writer. */
+		feedback?: readonly FeedbackRecord[];
+	},
 ): Promise<{ drop: { index: number; reason: string }[]; notes: string[] }> {
 	const system = [
 		"You are a strict pre-publication reviewer for social media drafts.",
 		"Check: brand tone, factual support for every claim (each item must cite sources), repetition against recent topics, platform suitability, and whether the image prompt matches the idea.",
 		'Reply with exactly one JSON object and no prose: {"drop":[{"index":0,"reason":"..."}],"notes":["..."]}.',
 		'Keep each reason under 20 words and include at most 3 notes.',
-		"Drop an item only for a real problem (unsupported specific claim, duplicated angle, off-brand tone). An empty drop list is a valid answer.",
+		"Drop an item only for a real problem (unsupported specific claim, duplicated angle, off-brand tone, ignoring a correction the owner already gave). An empty drop list is a valid answer.",
 	].join("\n");
 
 	const prompt = [
 		`Brand voice: ${input.brand.tone}`,
 		`Subjects to avoid: ${input.brand.avoid.join("; ") || "none"}`,
-		`Recently published topics: ${input.recentTopics.join("; ") || "none"}`,
+		"Recently published topics (do not repeat these angles; a different wording of a listed angle is still a repeat):",
+		input.recentTopics.length > 0 ? input.recentTopics.map(formatRecentTopic).join("\n") : "- none yet",
+		...feedbackSection(input.feedback),
 		"",
 		"Package under review:",
 		JSON.stringify(input.package, null, 2),
@@ -192,7 +208,7 @@ export function extractJsonObject(raw: string): unknown | undefined {
 	return undefined;
 }
 
-function toEmailItem(item: ContentItem, imageUrl: string | undefined): EmailItem {
+function toEmailItem(item: ContentItem, imageUrl: string | undefined, feedbackUrl: string | undefined): EmailItem {
 	const posts: EmailPlatformPost[] = [];
 	for (const platform of PLATFORMS) {
 		const post = item.platforms[platform];
@@ -211,6 +227,7 @@ function toEmailItem(item: ContentItem, imageUrl: string | undefined): EmailItem
 		imageUrl,
 		altText: item.alt_text,
 		imagePrompt: item.image_prompt,
+		feedbackUrl,
 	};
 }
 
@@ -249,7 +266,18 @@ export async function runContentPipeline(deps: PipelineDeps, input: { runId: str
 	);
 
 	const recent = deps.repo.recentContent(startedAt - deps.config.historyDays * 86_400_000, 20);
+	// Bare topics drive the deterministic repetition guard; the richer list (date,
+	// topic and the stored reason) is what the model and the reviewer read, so they
+	// can tell a repeat from a different angle on the same subject.
 	const recentTopics = recent.map((row) => row.topic);
+	const recentContext: RecentTopicContext[] = recent.map((row) => ({
+		topic: row.topic,
+		reason: row.reason,
+		createdAt: row.createdAt,
+	}));
+	// Corrections the owner sent from an earlier package: the newest few are the
+	// ones that still apply, and both the writer and the reviewer must see them.
+	const feedback = deps.repo.recentFeedback(10);
 
 	const toolContext: ToolContext = {
 		repo: deps.repo,
@@ -266,7 +294,8 @@ export async function runContentPipeline(deps: PipelineDeps, input: { runId: str
 		slot: input.slot,
 		instructions: buildInstructions({
 			brand,
-			recentTopics,
+			recentTopics: recentContext,
+			feedback,
 			now: new Date(now()),
 			slot: input.slot,
 			maxItems: deps.config.maxPackageItems,
@@ -293,7 +322,12 @@ export async function runContentPipeline(deps: PipelineDeps, input: { runId: str
 	}
 
 	if (!deps.skipReview) {
-		const review = await reviewPackage(deps.models, deps.config.reviewModel, { package: { items }, brand, recentTopics });
+		const review = await reviewPackage(deps.models, deps.config.reviewModel, {
+			package: { items },
+			brand,
+			recentTopics: recentContext,
+			feedback,
+		});
 		notes.push(...review.notes);
 		if (review.drop.length > 0 && review.drop.length < items.length) {
 			const dropped = review.drop.map((entry) => `${items[entry.index]?.topic ?? "item"}: ${entry.reason}`);
@@ -353,11 +387,27 @@ export async function runContentPipeline(deps: PipelineDeps, input: { runId: str
 		}
 	}
 
+	// Feedback links need an absolute URL to work in an inbox; without a public
+	// base URL the email simply carries no feedback prompt.
+	const feedbackUrls = new Map<number, string>();
+	if (deps.config.publicBaseUrl) {
+		for (let index = 0; index < items.length; index++) {
+			const signed = await signFeedbackUrl({
+				runId: input.runId,
+				itemIndex: index,
+				secret,
+				baseUrl: deps.config.publicBaseUrl,
+				now: now(),
+			});
+			feedbackUrls.set(index, signed.url);
+		}
+	}
+
 	const generatedAt = formatLocalTimestamp(new Date(now()), input.slot);
 	const email = renderEmail({
 		generatedAt,
 		slot: input.slot,
-		items: items.map((item, index) => toEmailItem(item, imageLinks.get(index))),
+		items: items.map((item, index) => toEmailItem(item, imageLinks.get(index), feedbackUrls.get(index))),
 		notes,
 		linkTtlDays: 7,
 	});

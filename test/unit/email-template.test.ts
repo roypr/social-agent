@@ -77,6 +77,21 @@ describe("email rendering", () => {
 		expect(failed.text).toContain("Image prompt:");
 	});
 
+	it("renders a feedback link per idea when one was signed", () => {
+		const url = "https://agent.example.workers.dev/feedback?run=run_1&item=0&exp=99&sig=abc";
+		const { html, text } = renderEmail({ ...payload, items: [{ ...payload.items[0], feedbackUrl: url }] });
+
+		// The template appends the verdict prefill; the link itself is escaped.
+		expect(html).toContain("run=run_1&amp;item=0&amp;exp=99&amp;sig=abc&amp;v=good");
+		expect(html).toContain("run=run_1&amp;item=0&amp;exp=99&amp;sig=abc&amp;v=bad");
+		expect(text).toContain("Good idea: https://agent.example.workers.dev/feedback?run=run_1&item=0&exp=99&sig=abc&v=good");
+		expect(text).toContain("Not good: https://agent.example.workers.dev/feedback?run=run_1&item=0&exp=99&sig=abc&v=bad");
+
+		// Without a public base URL there is no link, and no dangling prompt either.
+		const { html: bare } = renderEmail(payload);
+		expect(bare).not.toContain("Was this idea useful?");
+	});
+
 	it("exposes small helpers", () => {
 		expect(escapeHtml(`"'&<>`)).toBe("&quot;&#39;&amp;&lt;&gt;");
 		expect(formatHashtags(["#one", "two"])).toBe("#one #two");

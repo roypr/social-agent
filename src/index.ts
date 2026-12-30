@@ -10,9 +10,11 @@
 import { splitBrandMarkdown } from "./brand";
 import { loadConfig, requireSigningSecret, type Env } from "./config";
 import { isPlatform, PLATFORMS } from "./content";
+import { validateFeedback } from "./feedback";
+import { renderFeedbackForm, renderFeedbackProblem, renderFeedbackThanks } from "./feedback-page";
 import { guardAdmin } from "./lib/auth";
 import { createObjectStore, type StoredObject } from "./lib/objects";
-import { verifyMediaSignature } from "./lib/signing";
+import { verifyFeedbackSignature, verifyMediaSignature } from "./lib/signing";
 import type { AgentStatus, SocialAgent } from "./agent";
 
 export { SocialAgent } from "./agent";
@@ -63,6 +65,104 @@ async function handleMedia(request: Request, env: Env, key: string): Promise<Res
 	return new Response(object.body, { headers });
 }
 
+const HTML_HEADERS = { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" };
+
+function htmlProblem(title: string, detail: string, status: number): Response {
+	return new Response(renderFeedbackProblem(title, detail), { status, headers: HTML_HEADERS });
+}
+
+interface FeedbackLink {
+	runId: string;
+	itemIndex: number;
+	/** The signed query string, reused as the form's action so the POST stays authorised. */
+	query: string;
+}
+
+/**
+ * Verifies the signed query string an emailed feedback link carries. The link
+ * authorises one idea of one run and expires like a media link; opening it only
+ * reads a form, so mail scanners that prefetch links cannot leave feedback.
+ */
+async function readFeedbackLink(url: URL, env: Env): Promise<FeedbackLink | Response> {
+	const runId = url.searchParams.get("run") ?? "";
+	const itemIndex = Number.parseInt(url.searchParams.get("item") ?? "", 10);
+	const expiresAt = Number.parseInt(url.searchParams.get("exp") ?? "", 10);
+	const signature = url.searchParams.get("sig") ?? "";
+	if (!runId || !Number.isInteger(itemIndex) || itemIndex < 0 || !signature || !Number.isFinite(expiresAt)) {
+		return htmlProblem("Invalid feedback link", "This link is incomplete. Use the button in the e-mail again.", 401);
+	}
+	let secret: string;
+	try {
+		secret = requireSigningSecret(env);
+	} catch {
+		return htmlProblem("Feedback is not configured", "DOWNLOAD_SIGNING_SECRET is missing on the Worker.", 500);
+	}
+	const valid = await verifyFeedbackSignature({ runId, itemIndex, expiresAt, signature, secret });
+	if (!valid) {
+		return htmlProblem("Link expired or invalid", "Feedback links stay valid for 30 days; use a link from a newer e-mail.", 403);
+	}
+	return { runId, itemIndex, query: url.searchParams.toString() };
+}
+
+/** GET /feedback?run=&item=&exp=&sig=&v= — the form an emailed link opens. */
+async function handleFeedbackForm(agent: DurableObjectStub<SocialAgent>, url: URL, env: Env): Promise<Response> {
+	const link = await readFeedbackLink(url, env);
+	if (link instanceof Response) return link;
+	const target = await agent.feedbackTarget(link.runId, link.itemIndex);
+	if (!target) return htmlProblem("Idea not found", "This idea is no longer in the history, so there is nothing to comment on.", 404);
+	const verdict = url.searchParams.get("v") === "good" ? "good" : "bad";
+	return new Response(
+		renderFeedbackForm({ topic: target.topic, platforms: target.platforms, verdict, query: link.query }),
+		{ status: 200, headers: HTML_HEADERS },
+	);
+}
+
+/** POST /feedback?run=&item=&exp=&sig= — stores what the form sent. */
+async function handleFeedbackSubmit(
+	agent: DurableObjectStub<SocialAgent>,
+	request: Request,
+	url: URL,
+	env: Env,
+): Promise<Response> {
+	const link = await readFeedbackLink(url, env);
+	if (link instanceof Response) return link;
+
+	const contentType = request.headers.get("content-type") ?? "";
+	const isJson = contentType.includes("application/json");
+	const raw: Record<string, unknown> = isJson
+		? ((await request.json().catch(() => ({}))) as Record<string, unknown>)
+		: Object.fromEntries(new URLSearchParams(await request.text()));
+	const wantsHtml = !isJson && (request.headers.get("accept") ?? "").includes("text/html");
+
+	const result = validateFeedback({ ...raw, runId: link.runId, itemIndex: link.itemIndex });
+	if (!result.ok || !result.data) {
+		if (!wantsHtml) return json({ ok: false, errors: result.errors }, 400);
+		const target = await agent.feedbackTarget(link.runId, link.itemIndex);
+		if (!target) return htmlProblem("Idea not found", "This idea is no longer in the history.", 404);
+		return new Response(
+			renderFeedbackForm({
+				topic: target.topic,
+				platforms: target.platforms,
+				verdict: raw.verdict === "good" ? "good" : "bad",
+				query: link.query,
+				note: typeof raw.note === "string" ? raw.note : undefined,
+				better: typeof raw.better === "string" ? raw.better : undefined,
+				errors: result.errors,
+			}),
+			{ status: 400, headers: HTML_HEADERS },
+		);
+	}
+
+	try {
+		const record = await agent.recordFeedback(result.data);
+		return wantsHtml
+			? new Response(renderFeedbackThanks({ topic: record.topic, verdict: record.verdict }), { status: 200, headers: HTML_HEADERS })
+			: json({ ok: true, feedback: record });
+	} catch (error) {
+		const message = error instanceof Error ? error.message : String(error);
+		return wantsHtml ? htmlProblem("Could not save feedback", message, 404) : errorResponse(error, 404);
+	}
+}
 type RawLog = { ts: number; level: string; event: string; data?: string };
 
 type NormalizedLog = {
@@ -166,6 +266,28 @@ export default {
 				return json(outcome, outcome.status === "completed" ? 200 : 409);
 			}
 
+			if (path === "/feedback") {
+				const agent = agentFor(env);
+				// A signed link from the email carries its own authority; everything
+				// else on this path is the admin view.
+				if (request.method === "GET" && url.searchParams.has("sig")) return handleFeedbackForm(agent, url, env);
+				if (request.method === "POST" && url.searchParams.has("sig")) return handleFeedbackSubmit(agent, request, url, env);
+
+				const denied = await guardAdmin(request, env);
+				if (denied) return denied;
+				if (request.method === "GET") {
+					const feedback = await agent.listFeedback(20);
+					return json({ count: feedback.length, feedback });
+				}
+				if (request.method === "POST") {
+					const body = await request.text();
+					const result = validateFeedback(body);
+					if (!result.ok || !result.data) return json({ ok: false, errors: result.errors }, 400);
+					return json({ ok: true, feedback: await agent.recordFeedback(result.data) });
+				}
+				return json({ ok: false, error: "Method not allowed" }, 405);
+			}
+
 			if (path.startsWith("/media/")) {
 				const key = decodeURIComponent(path.slice("/media/".length));
 				return handleMedia(request, env, key);
@@ -187,6 +309,10 @@ export default {
 						"GET /brand/platforms/:platform": "one platform's guidance (admin token)",
 						"PUT /brand/platforms/:platform": "set one platform's guidance; an empty body clears it (admin token)",
 						"GET /media/:key?exp=&sig=": "signed media download used by the email",
+						"GET /feedback": "recent owner feedback on delivered packages (admin token)",
+						"POST /feedback": "record feedback as JSON, runId + itemIndex + verdict (admin token)",
+						"GET /feedback?run=&item=&exp=&sig=&v=": "feedback form linked from the email (signed, no token)",
+						"POST /feedback?run=&item=&exp=&sig=": "store the form's feedback for one idea (same signed link)",
 					},
 				});
 			}

@@ -22,6 +22,11 @@ export interface EmailItem {
 	altText?: string;
 	/** Prompt used for generation, so a missing or wrong image can be recreated by hand. */
 	imagePrompt?: string;
+	/**
+	 * Signed link to the feedback form for this idea. The template appends the
+	 * `v=good` / `v=bad` prefill, so one link serves both verdicts.
+	 */
+	feedbackUrl?: string;
 }
 
 export interface EmailPayload {
@@ -66,6 +71,11 @@ export function formatHashtags(hashtags: string[]): string {
 	return hashtags.map((tag) => `#${tag.replace(/^#/, "")}`).join(" ");
 }
 
+/** Adds the verdict prefill to a signed feedback link, keeping existing query params. */
+export function withVerdict(url: string, verdict: "good" | "bad"): string {
+	return `${url}${url.includes("?") ? "&" : "?"}v=${verdict}`;
+}
+
 export function emailSubject(payload: EmailPayload): string {
 	const count = payload.items.length;
 	return `Content package · ${payload.generatedAt} · ${count} idea${count === 1 ? "" : "s"}`;
@@ -104,6 +114,13 @@ function renderItemHtml(item: EmailItem, index: number): string {
 			</div>`
 		: "";
 
+	const feedback = item.feedbackUrl
+		? `<div style="margin:16px 0 0 0;padding-top:14px;border-top:1px solid #e2e8f0;font:13px/1.6 -apple-system,Segoe UI,Roboto,sans-serif;color:#475569">
+				Was this idea useful? <a href="${escapeHtml(withVerdict(item.feedbackUrl, "good"))}" style="color:#15803d;font-weight:600;text-decoration:none">Good</a> · <a href="${escapeHtml(withVerdict(item.feedbackUrl, "bad"))}" style="color:#b91c1c;font-weight:600;text-decoration:none">Not good</a><br />
+				<span style="color:#64748b">Tell the agent what to change and it follows the correction on future runs.</span>
+			</div>`
+		: "";
+
 	return `
 	<section style="margin:0 0 28px 0;padding:20px;border:1px solid #e2e8f0;border-radius:10px">
 		<div style="font:600 12px/1.4 -apple-system,Segoe UI,Roboto,sans-serif;color:#6366f1;letter-spacing:.08em;text-transform:uppercase;margin-bottom:6px">Idea ${index + 1}</div>
@@ -114,6 +131,7 @@ function renderItemHtml(item: EmailItem, index: number): string {
 		${posts}
 		<div style="font:600 12px/1.4 -apple-system,Segoe UI,Roboto,sans-serif;color:#475569;text-transform:uppercase;letter-spacing:.06em;margin:14px 0 6px 0">Sources</div>
 		<ul style="margin:0;padding-left:18px;font:13px/1.6 -apple-system,Segoe UI,Roboto,sans-serif;color:#334155">${sources}</ul>
+		${feedback}
 	</section>`;
 }
 
@@ -164,6 +182,9 @@ export function renderEmailText(payload: EmailPayload): string {
 		lines.push("", "   Sources:");
 		for (const source of item.sources) {
 			lines.push(`   - ${source.title}${source.publishedAt ? ` (${source.publishedAt})` : ""}: ${source.url}`);
+		}
+		if (item.feedbackUrl) {
+			lines.push("", `   Good idea: ${withVerdict(item.feedbackUrl, "good")}`, `   Not good: ${withVerdict(item.feedbackUrl, "bad")}`);
 		}
 		lines.push("");
 	});

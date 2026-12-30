@@ -10,6 +10,7 @@ import { renderBrandGuide, type BrandProfile } from "../brand";
 import type { AppConfig } from "../config";
 import { validateContentPackage, type ContentPackage } from "../content";
 import type { Repository } from "../storage";
+import { formatRecentTopic } from "../prompt";
 import { collectTrends, formatTrendsForPrompt, selectTrends, DEFAULT_MAX_AGE_DAYS, type TrendItem } from "./trends";
 import { fetchSource } from "./source";
 
@@ -109,7 +110,8 @@ export function createToolExtension(ctx: ToolContext): Extension {
 
 	const getRecentContent = defineTool({
 		name: "get_recent_content",
-		description: "List topics that were already covered recently. Do not repeat these angles.",
+		description:
+			"List topics that were already covered recently, with the date and the reason each was written. Do not repeat these angles.",
 		parameters: RecentContentArgs,
 		replay: "safe",
 		async execute(args: { limit?: number }) {
@@ -119,7 +121,7 @@ export function createToolExtension(ctx: ToolContext): Extension {
 				return text(
 					recent.length === 0
 						? "No content has been generated in the history window."
-						: recent.map((row) => `- ${row.topic} (${new Date(row.createdAt).toISOString().slice(0, 10)})`).join("\n"),
+						: recent.map(formatRecentTopic).join("\n"),
 				);
 			});
 		},
@@ -248,7 +250,7 @@ export function createToolExtension(ctx: ToolContext): Extension {
   "summary": "one line editorial note (optional)",
   "items": [
     {
-      "topic": "short topic title",
+      "topic": "the specific development and the takeaway, not just the theme (one line, max 160 chars)",
       "reason": "why this matters to the audience now (1-2 sentences)",
       "sources": [{ "title": "...", "url": "https://...", "published_at": "YYYY-MM-DD" }],
       "platforms": {

@@ -38,7 +38,7 @@ export interface Env {
 	SMTP_FROM: string;
 	SMTP_TO: string;
 
-	/** HMAC key for expiring media download links. */
+	/** HMAC key for expiring media download links and the feedback links in the email. */
 	DOWNLOAD_SIGNING_SECRET: string;
 
 	/** Bearer token guarding the operational HTTP routes (/run, /brand, /status). */

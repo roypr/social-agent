@@ -6,7 +6,8 @@
  * `ctx.storage.sql` and against a test double.
  */
 
-import type { ContentItem } from "./content";
+import { isPlatform, type ContentItem } from "./content";
+import type { FeedbackRecord } from "./feedback";
 
 export type SqlValue = string | number | ArrayBuffer | null | boolean;
 
@@ -44,6 +45,12 @@ export interface RecentContentRow {
 	topic: string;
 	createdAt: number;
 	runId: string;
+	/**
+	 * The stored editorial reason for the angle, recovered from `payload`. It is
+	 * what tells a repeat apart from a different angle on the same subject, so it
+	 * travels with the topic into the prompt and the review.
+	 */
+	reason?: string;
 }
 
 export interface MediaRecord {
@@ -99,6 +106,18 @@ const SCHEMA = [
 		event TEXT NOT NULL,
 		data TEXT
 	)`,
+	`CREATE TABLE IF NOT EXISTS feedback (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		run_id TEXT NOT NULL,
+		item_index INTEGER NOT NULL,
+		topic TEXT NOT NULL,
+		platform TEXT,
+		verdict TEXT NOT NULL,
+		note TEXT,
+		better TEXT,
+		created_at INTEGER NOT NULL
+	)`,
+	`CREATE INDEX IF NOT EXISTS feedback_created_at ON feedback (created_at)`,
 ];
 
 export interface ClaimResult {
@@ -259,12 +278,80 @@ export class Repository {
 		}
 	}
 
+	/**
+	 * Newest ideas first. The stored `payload` is the full content item written by
+	 * `recordContent`, so the angle's reason is recovered from it instead of a
+	 * column of its own; rows without a readable reason simply carry none.
+	 */
 	recentContent(sinceMs: number, limit = 20): RecentContentRow[] {
-		return [...this.db.exec<{ topic: string; created_at: number; run_id: string }>(
-			"SELECT topic, created_at, run_id FROM content_items WHERE created_at >= ? ORDER BY created_at DESC LIMIT ?",
+		return [...this.db.exec<{ topic: string; created_at: number; run_id: string; payload: string | null }>(
+			"SELECT topic, created_at, run_id, payload FROM content_items WHERE created_at >= ? ORDER BY created_at DESC LIMIT ?",
 			sinceMs,
 			limit,
-		)].map((row) => ({ topic: row.topic, createdAt: row.created_at, runId: row.run_id }));
+		)].map((row) => ({
+			topic: row.topic,
+			createdAt: row.created_at,
+			runId: row.run_id,
+			reason: reasonFromPayload(row.payload),
+		}));
+	}
+
+	/**
+	 * The idea at `itemIndex` of a run's delivered package: the order is the one
+	 * the email used, so the index in a feedback link addresses the same idea.
+	 */
+	contentItem(runId: string, itemIndex: number): { topic: string; platforms: string[] } | undefined {
+		const row = [...this.db.exec<{ topic: string; payload: string | null }>(
+			"SELECT topic, payload FROM content_items WHERE run_id = ? ORDER BY id LIMIT 1 OFFSET ?",
+			runId,
+			Math.max(0, itemIndex),
+		)][0];
+		if (!row) return undefined;
+		const parsed = row.payload ? safeJson(row.payload) : undefined;
+		const platforms =
+			typeof parsed === "object" && parsed !== null && typeof (parsed as { platforms?: unknown }).platforms === "object"
+				? Object.keys((parsed as { platforms?: Record<string, unknown> }).platforms ?? {})
+				: [];
+		return { topic: row.topic, platforms };
+	}
+
+	recordFeedback(record: Omit<FeedbackRecord, "id">): void {
+		this.db.exec(
+			"INSERT INTO feedback (run_id, item_index, topic, platform, verdict, note, better, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+			record.runId,
+			record.itemIndex,
+			record.topic,
+			record.platform ?? null,
+			record.verdict,
+			record.note ?? null,
+			record.better ?? null,
+			record.createdAt,
+		);
+	}
+
+	/** Feedback newest first: the most recent corrections are the ones that still apply. */
+	recentFeedback(limit = 10): FeedbackRecord[] {
+		return [...this.db.exec<{
+			id: number;
+			run_id: string;
+			item_index: number;
+			topic: string;
+			platform: string | null;
+			verdict: string;
+			note: string | null;
+			better: string | null;
+			created_at: number;
+		}>("SELECT * FROM feedback ORDER BY created_at DESC, id DESC LIMIT ?", limit)].map((row) => ({
+			id: row.id,
+			runId: row.run_id,
+			itemIndex: row.item_index,
+			topic: row.topic,
+			platform: row.platform && isPlatform(row.platform) ? row.platform : undefined,
+			verdict: row.verdict === "good" ? "good" : "bad",
+			note: row.note ?? undefined,
+			better: row.better ?? undefined,
+			createdAt: row.created_at,
+		}));
 	}
 
 	recordMedia(record: MediaRecord): void {
@@ -319,6 +406,15 @@ function safeJson(value: string): unknown {
 	} catch {
 		return value;
 	}
+}
+
+/** The `reason` of a stored content item, or undefined when it cannot be read. */
+function reasonFromPayload(payload: string | null): string | undefined {
+	if (!payload) return undefined;
+	const parsed = safeJson(payload);
+	if (typeof parsed !== "object" || parsed === null) return undefined;
+	const reason = (parsed as { reason?: unknown }).reason;
+	return typeof reason === "string" && reason.trim() ? reason.trim() : undefined;
 }
 
 function toRunRecord(row: {

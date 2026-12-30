@@ -17,6 +17,7 @@ import { Scheduler } from "agents/schedules";
 import brandMarkdown from "brand.md";
 import { guidanceFromRows, parseBrandProfile, renderBrandGuide, splitBrandMarkdown } from "./brand";
 import type { Platform } from "./content";
+import type { FeedbackRecord, FeedbackVerdict } from "./feedback";
 import { loadConfig, requireOpenRouterKey, type AppConfig, type Env } from "./config";
 import { createObjectStore } from "./lib/objects";
 import { createModelGateway } from "./lib/models";
@@ -327,5 +328,54 @@ export class SocialAgent extends DurableObject<Env> {
 		else this.repo.clearPlatformGuidance(platform);
 		this.repo.log("brand", "info", "platform_guidance_updated", { platform, cleared: !text });
 		return { platform, updatedAt, cleared: !text };
+	}
+
+	/** RPC: what a feedback link points at, or null when the idea is not in history. */
+	async feedbackTarget(runId: string, itemIndex: number): Promise<{ topic: string; platforms: string[] } | null> {
+		await this.lifecycle.start();
+		return this.repo.contentItem(runId, itemIndex) ?? null;
+	}
+
+	/**
+	 * RPC: store the owner's reaction to one idea of a delivered package. The
+	 * topic is read from history rather than the request, so a feedback link can
+	 * only ever comment on an idea that was actually sent.
+	 */
+	async recordFeedback(input: {
+		runId: string;
+		itemIndex: number;
+		verdict: FeedbackVerdict;
+		platform?: Platform;
+		note?: string;
+		better?: string;
+	}): Promise<FeedbackRecord> {
+		await this.lifecycle.start();
+		const target = this.repo.contentItem(input.runId, input.itemIndex);
+		if (!target) throw new Error("Unknown content item: that idea is no longer in the history");
+		const record = {
+			runId: input.runId,
+			itemIndex: input.itemIndex,
+			topic: target.topic,
+			platform: input.platform,
+			verdict: input.verdict,
+			note: input.note,
+			better: input.better,
+			createdAt: Date.now(),
+		};
+		this.repo.recordFeedback(record);
+		this.repo.log(input.runId, "info", "feedback_recorded", {
+			itemIndex: input.itemIndex,
+			topic: target.topic,
+			platform: input.platform ?? null,
+			verdict: input.verdict,
+		});
+		// The id is not read back by the caller; the sorted feed is.
+		return { id: 0, ...record };
+	}
+
+	/** RPC: recent feedback, newest first. */
+	async listFeedback(limit = 20): Promise<FeedbackRecord[]> {
+		await this.lifecycle.start();
+		return this.repo.recentFeedback(limit);
 	}
 }

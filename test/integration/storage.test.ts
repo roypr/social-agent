@@ -116,7 +116,10 @@ describe("Repository on Durable Object SQLite", () => {
 			expect(run?.status).toBe("completed");
 			expect(run?.stats).toMatchObject({ toolCalls: 4, images: 1, models: ["m"] });
 
-			expect(repo.recentContent(0)).toEqual([{ topic: "AI billing at the counter", createdAt: 50_500, runId: "run_hist" }]);
+			// The stored payload is the full item, so the reason comes back with the topic.
+			expect(repo.recentContent(0)).toEqual([
+				{ topic: "AI billing at the counter", createdAt: 50_500, runId: "run_hist", reason: "reason" },
+			]);
 			// History is windowed by time.
 			expect(repo.recentContent(50_501)).toEqual([]);
 
@@ -126,6 +129,38 @@ describe("Repository on Durable Object SQLite", () => {
 			const logs = repo.recentLogs(5);
 			expect(logs[0]).toMatchObject({ runId: "run_hist", event: "email_sent", data: { recipients: ["a@b.c"] } });
 			expect(repo.listRuns(5).map((entry) => entry.id)).toContain("run_hist");
+
+			// The delivered idea is addressable by run and index, which is what a
+			// feedback link points at.
+			expect(repo.contentItem("run_hist", 0)).toEqual({ topic: "AI billing at the counter", platforms: ["linkedin"] });
+			expect(repo.contentItem("run_hist", 1)).toBeUndefined();
+			expect(repo.contentItem("run_missing", 0)).toBeUndefined();
+		});
+	});
+
+	it("stores feedback against the idea it was about, newest first", async () => {
+		await withRepo((repo) => {
+			repo.recordFeedback({
+				runId: "run_1",
+				itemIndex: 0,
+				topic: "AI billing at the counter",
+				verdict: "bad",
+				note: "Too hypey.",
+				better: "We cut the queue from four minutes to forty seconds.",
+				createdAt: 1_000,
+			});
+			repo.recordFeedback({ runId: "run_1", itemIndex: 1, topic: "Inventory accuracy", platform: "reddit", verdict: "good", createdAt: 2_000 });
+
+			const recent = repo.recentFeedback(10);
+			expect(recent.map((entry) => [entry.topic, entry.verdict, entry.createdAt])).toEqual([
+				["Inventory accuracy", "good", 2_000],
+				["AI billing at the counter", "bad", 1_000],
+			]);
+			expect(recent[0].platform).toBe("reddit");
+			// Absent columns come back as absent, not as empty strings.
+			expect(recent[0].note).toBeUndefined();
+			expect(recent[1].better).toContain("forty seconds");
+			expect(repo.recentFeedback(1)).toHaveLength(1);
 		});
 	});
 });

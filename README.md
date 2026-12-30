@@ -45,9 +45,12 @@ in the repository settings, since adding it to the README does not set the Open 
   from the email behind signatures that expire.
 - **Delivers** an HTML and plain-text email with the posts, sources and images for manual review.
 - **Remembers** recent content (SQLite in the Durable Object) and filters repeated angles within
-  `HISTORY_DAYS`.
+  `HISTORY_DAYS`. Each listed angle carries its date and the reason it was written, so the model and
+  the reviewer can tell a repeat from a different angle on the same subject.
 - **Runs once per slot.** `runs.slot_key` is unique, so a duplicated cron event or a retried run can
   never produce the same package twice.
+- **Takes corrections.** Every idea in the email links to a signed feedback form; what you say there
+  is stored against that idea and replayed into the next run's instructions and quality review.
 
 ## How a run works
 
@@ -166,7 +169,7 @@ running agent.
 | `OPENROUTER_API_KEY` | Text and image generation |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD` | Submission server; 587 + STARTTLS expected |
 | `SMTP_FROM`, `SMTP_TO` | `SMTP_TO` accepts a comma-separated list |
-| `DOWNLOAD_SIGNING_SECRET` | 16+ random characters; signs the expiring media links |
+| `DOWNLOAD_SIGNING_SECRET` | 16+ random characters; signs the expiring media links and the feedback links in the email |
 | `ADMIN_TOKEN` | 16+ random characters; bearer token for `/run`, `/brand` and `/status` |
 | `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | Only with `MEDIA_DRIVER=s3` (the S3 variant); never in `vars` |
 | `S3_SESSION_TOKEN` | Only for AWS temporary credentials |
@@ -349,11 +352,16 @@ manual run, see [Quick setup](#quick-setup).
 | `GET /brand/platforms/:platform` | One platform's guidance | Admin token |
 | `PUT /brand/platforms/:platform` | Set one platform's guidance; an empty body clears it | Admin token |
 | `GET /media/:key?exp=&sig=` | Signed, expiring download from the private media bucket | Signed link |
+| `GET /feedback` | The 20 most recent owner feedback entries | Admin token |
+| `POST /feedback` | Record feedback as JSON: `runId`, `itemIndex`, `verdict` (`good`\|`bad`), optional `platform`, `note`, `better` | Admin token |
+| `GET /feedback?run=&item=&exp=&sig=&v=` | The feedback form an emailed link opens (renders only; never writes) | Signed link |
+| `POST /feedback?run=&item=&exp=&sig=` | Stores what the form sent, form-encoded or JSON | Signed link |
 
 Protected routes expect `Authorization: Bearer <ADMIN_TOKEN>` and answer 401 without it. The gate fails
 closed: an unset or too-short `ADMIN_TOKEN` disables them (500) instead of leaving them open. `/` and
 `/health` stay public, and `/media` keeps its own expiring signatures so email recipients never need the
-token.
+token. `/feedback` behaves the same way: the signed query string in the email authorises
+that one idea, so the owner can leave feedback without an account or a token.
 
 ## Testing
 
@@ -456,6 +464,9 @@ What the suites cover, mapped to the plan's testing guide:
   restrictions, insufficient credit or provider errors; check package notes and logs.
 - **Media links expire after 7 days** (`DOWNLOAD_SIGNING_SECRET`), but the objects themselves keep
   living; add a lifecycle rule on the bucket if generated media should not accumulate.
+- **Feedback is replayed, not learned.** The 10 most recent entries reach the prompt and the reviewer
+  verbatim; there is no consolidation step, so conflicting notes are passed on as they are and older
+  entries simply age out. Feedback links stay valid for 30 days.
 
 ## License
 

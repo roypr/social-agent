@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { localDateKey, SCHEDULES, slotKey } from "../../src/schedule";
-import { buildInstructions, buildRunPrompt, formatInTimezone } from "../../src/prompt";
+import { buildInstructions, buildRunPrompt, formatInTimezone, formatRecentTopic, RECENT_REASON_CHARS } from "../../src/prompt";
 import { parseBrandProfile, splitBrandMarkdown } from "../../src/brand";
 import { base64ToBytes, extractJsonObject, formatLocalTimestamp, reviewPackage, runContentPipeline, slugify } from "../../src/pipeline";
 import { summariseTranscript } from "../../src/lib/transcript";
@@ -76,8 +76,67 @@ describe("prompts", () => {
 		expect(instructions).toContain("Produce 2 content items");
 	});
 
+	it("gives each recent topic a date and the reason it was written", () => {
+		expect(formatRecentTopic({ topic: "AI billing at the counter", reason: "Retailers announced automated billing.", createdAt: Date.parse("2026-12-08T03:30:00Z") })).toBe(
+			"- 2026-12-08 · AI billing at the counter — Retailers announced automated billing.",
+		);
+		// Bare strings stay supported for callers without history details.
+		expect(formatRecentTopic("Warehouse robot pricing")).toBe("- Warehouse robot pricing");
+	});
+
+	it("shortens long reasons on a word boundary", () => {
+		const line = formatRecentTopic({
+			topic: "AI billing at the counter",
+			reason: "Retailers announced automated billing this week, ".repeat(10),
+		});
+		const [, reason] = line.split(" — ");
+		expect(reason.length).toBeLessThanOrEqual(RECENT_REASON_CHARS + 1);
+		expect(reason.endsWith("…")).toBe(true);
+		// No half-words at the cut: the character before the ellipsis ends a word.
+		expect(reason.slice(0, -1)).toBe(reason.slice(0, -1).trimEnd());
+	});
+
 	it("builds a run prompt that names the slot", () => {
 		expect(buildRunPrompt({ slot: "evening", now: new Date("2026-12-08T11:30:00Z") })).toContain("evening run");
+	});
+
+	it("carries owner feedback into the instructions, and stays quiet without it", () => {
+		const feedback = [
+			{
+				id: 1,
+				runId: "run_1",
+				itemIndex: 0,
+				topic: "AI billing at the store counter",
+				verdict: "bad" as const,
+				note: "Hype words in the first line.",
+				better: "We cut the queue from four minutes to forty seconds.",
+				createdAt: 1_000,
+			},
+		];
+		const withFeedback = buildInstructions({
+			brand,
+			recentTopics: [],
+			feedback,
+			now: new Date("2026-12-08T03:30:00Z"),
+			slot: "morning",
+			maxItems: 3,
+			platforms: ["linkedin"],
+		});
+		expect(withFeedback).toContain("## Owner feedback on earlier packages (apply it to this run)");
+		expect(withFeedback).toContain("Hype words in the first line.");
+		expect(withFeedback).toContain("instead: We cut the queue from four minutes to forty seconds.");
+		// The correction must land before the budget, so it is read with the rules.
+		expect(withFeedback.indexOf("Owner feedback")).toBeLessThan(withFeedback.indexOf("## Budget"));
+
+		const withoutFeedback = buildInstructions({
+			brand,
+			recentTopics: [],
+			now: new Date("2026-12-08T03:30:00Z"),
+			slot: "morning",
+			maxItems: 3,
+			platforms: ["linkedin"],
+		});
+		expect(withoutFeedback).not.toContain("Owner feedback");
 	});
 });
 

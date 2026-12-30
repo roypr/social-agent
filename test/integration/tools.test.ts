@@ -112,6 +112,8 @@ describe("agent tools", () => {
 			const { text } = await call(createToolExtension(context), "get_recent_content", { limit: 5 });
 			expect(text).toContain("AI billing at the store counter");
 			expect(text).toContain(new Date().toISOString().slice(0, 10));
+			// The angle's reason travels with the topic so a repeat can be told from a new angle.
+			expect(text).toContain("Retailers announced automated billing this week");
 		});
 	});
 

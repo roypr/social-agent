@@ -1,7 +1,9 @@
 import { env, exports } from "cloudflare:workers";
+import { runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { r2Store } from "../../src/lib/objects";
-import { signMediaUrl } from "../../src/lib/signing";
+import { signFeedbackUrl, signMediaUrl } from "../../src/lib/signing";
+import { Repository, sqlAdapter } from "../../src/storage";
 
 const BASE = "https://agent.example.workers.dev";
 
@@ -213,6 +215,118 @@ describe("worker HTTP surface", () => {
 			const signed = await signMediaUrl({ key: missingKey, secret: env.DOWNLOAD_SIGNING_SECRET, baseUrl: BASE });
 			const url = new URL(signed.url);
 			expect((await fetchWorker(`${url.pathname}?exp=${url.searchParams.get("exp")}&sig=${url.searchParams.get("sig")}`)).status).toBe(404);
+		});
+	});
+
+	describe("feedback links", () => {
+		const runId = `run_feedback_${crypto.randomUUID()}`;
+		const TOPIC = "AI billing at the store counter";
+
+		async function seedIdea() {
+			const stub = env.AGENT.getByName("social-agent");
+			await runInDurableObject(stub, async (_instance, state) => {
+				const repo = new Repository(sqlAdapter(state.storage.sql));
+				repo.init();
+				repo.recordContent(runId, [
+					{
+						topic: TOPIC,
+						reason: "Retailers announced automated billing this week.",
+						sources: [{ title: "Retailers automate billing", url: "https://news.example.com/retail" }],
+						platforms: { linkedin: { caption: "A counter that bills in four seconds changes the queue. ".repeat(2), hashtags: ["Retail"] } },
+						image_prompt: "A minimal illustration of a shop counter with a billing tablet",
+						alt_text: "Illustration of a store counter",
+					},
+				]);
+			});
+		}
+
+		async function signedPath(itemIndex = 0, options: { runId?: string; ttlSeconds?: number } = {}) {
+			const signed = await signFeedbackUrl({
+				runId: options.runId ?? runId,
+				itemIndex,
+				verdict: "bad",
+				secret: env.DOWNLOAD_SIGNING_SECRET,
+				baseUrl: BASE,
+				ttlSeconds: options.ttlSeconds ?? 600,
+			});
+			const url = new URL(signed.url);
+			return url.pathname + url.search;
+		}
+
+		it("opens a form from a signed link, stores the answer and lists it for the admin", async () => {
+			await seedIdea();
+			const path = await signedPath();
+
+			const form = await fetchWorker(path);
+			expect(form.status).toBe(200);
+			expect(form.headers.get("content-type")).toContain("text/html");
+			const html = await form.text();
+			expect(html).toContain(TOPIC);
+			expect(html).toContain("Not good");
+			// The form posts back to the same signed query string.
+			expect(html).toContain('action="/feedback?run=');
+
+			const saved = await fetchWorker(path, {
+				method: "POST",
+				headers: { "content-type": "application/x-www-form-urlencoded", accept: "text/html" },
+				body: new URLSearchParams({
+					verdict: "bad",
+					platform: "linkedin",
+					note: "Too hypey.",
+					better: "We cut the queue from four minutes to forty seconds.",
+				}).toString(),
+			});
+			expect(saved.status).toBe(200);
+			expect(await saved.text()).toContain("Saved");
+
+			const list = (await (await fetchAuthed("/feedback")).json()) as {
+				count: number;
+				feedback: { topic: string; platform?: string; verdict: string; note?: string; better?: string }[];
+			};
+			const stored = list.feedback.find((entry) => entry.topic === TOPIC && entry.note === "Too hypey.");
+			expect(stored).toMatchObject({ platform: "linkedin", verdict: "bad" });
+			expect(stored?.better).toContain("forty seconds");
+		});
+
+		it("rejects a rejection that says nothing and keeps the form open", async () => {
+			await seedIdea();
+			const path = await signedPath();
+
+			const response = await fetchWorker(path, {
+				method: "POST",
+				headers: { "content-type": "application/x-www-form-urlencoded", accept: "text/html" },
+				body: new URLSearchParams({ verdict: "bad", note: "", better: "" }).toString(),
+			});
+			expect(response.status).toBe(400);
+			const html = await response.text();
+			expect(html).toContain("say what was wrong");
+			// The form comes back with the topic still on it rather than a blank error page.
+			expect(html).toContain(TOPIC);
+		});
+
+		it("accepts a JSON post with the admin token and refuses it without", async () => {
+			await seedIdea();
+			const payload = JSON.stringify({ runId, itemIndex: 0, verdict: "good", note: "Useful angle." });
+
+			expect((await fetchWorker("/feedback", { method: "POST", body: payload })).status).toBe(401);
+
+			const saved = await fetchAuthed("/feedback", { method: "POST", body: payload });
+			expect(saved.status).toBe(200);
+			expect(((await saved.json()) as { feedback: { topic: string } }).feedback.topic).toBe(TOPIC);
+		});
+
+		it("refuses an unsigned, tampered, expired or unknown link", async () => {
+			await seedIdea();
+			const path = await signedPath();
+
+			// No signature and no token: the admin gate answers instead.
+			expect((await fetchWorker("/feedback")).status).toBe(401);
+			// Another idea index under a signature minted for this one.
+			expect((await fetchWorker(path.replace("item=0", "item=1"))).status).toBe(403);
+			// A link minted an hour ago with a one minute lifetime.
+			expect((await fetchWorker(await signedPath(0, { ttlSeconds: -60 }))).status).toBe(403);
+			// A signed link for a run that never delivered anything.
+			expect((await fetchWorker(await signedPath(0, { runId: "run_missing" }))).status).toBe(404);
 		});
 	});
 });
